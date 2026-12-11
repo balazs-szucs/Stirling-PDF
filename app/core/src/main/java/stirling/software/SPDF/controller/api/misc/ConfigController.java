@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import stirling.software.SPDF.config.EndpointConfiguration;
 import stirling.software.SPDF.config.EndpointConfiguration.EndpointAvailability;
 import stirling.software.SPDF.config.InitialSetup;
+import stirling.software.SPDF.controller.api.security.RedactPresets;
 import stirling.software.SPDF.controller.api.security.TimestampController;
 import stirling.software.common.annotations.api.ConfigApi;
 import stirling.software.common.configuration.AppConfig;
@@ -414,6 +415,9 @@ public class ConfigController {
             configData.put("timestampDefaultTsaUrl", tsConfig.getDefaultTsaUrl());
             configData.put("timestampCustomTsaUrls", tsConfig.getCustomTsaUrls());
             configData.put("timestampTsaPresets", TimestampController.TSA_PRESETS);
+
+            // Auto-redact presets — single source of truth for the editor picker and API callers
+            configData.put("redactPresets", RedactPresets.PRESETS);
 
             // Server certificate settings
             configData.put(

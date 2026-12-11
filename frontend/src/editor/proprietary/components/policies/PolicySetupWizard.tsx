@@ -43,6 +43,11 @@ import { PolicyWatermarkConfig } from "@editor/components/policies/PolicyWaterma
 import { PolicyPdfaConfig } from "@editor/components/policies/PolicyPdfaConfig";
 import { ClassificationLabelsSection } from "@editor/components/policies/ClassificationLabelsSection";
 import { useAiClassificationEnabled } from "@editor/hooks/useAiClassificationEnabled";
+import {
+  useRedactPresets,
+  type RedactPreset,
+} from "@editor/data/redactPresets";
+import { withTemplateRedactPatterns } from "@editor/policies/catalog";
 import "@editor/components/policies/PolicySetupWizard.css";
 
 /** What a host frame needs to wrap the form: the middle content plus submit state. */
@@ -267,7 +272,10 @@ const CAPABILITY_META: Record<
   },
 };
 
-function seedTools(entry: CatalogueEntry): ToolState[] {
+function seedTools(
+  entry: CatalogueEntry,
+  presets: readonly RedactPreset[],
+): ToolState[] {
   const savedSteps = entry.policy?.steps ?? [];
   const savedByTool = new Map<PolicyToolId, PolicyToolStep>();
   for (const wire of savedSteps) {
@@ -275,8 +283,13 @@ function seedTools(entry: CatalogueEntry): ToolState[] {
     if (step) savedByTool.set(step.toolId, step);
   }
   // defaultOperations is the canonical list (so tools added later still show on edit); a saved
-  // step's params win over the preset.
-  return entry.config.defaultOperations.map((preset) => {
+  // step's params win over the preset. Template redact patterns resolve from the backend
+  // catalogue here, since the static template carries ids only.
+  const template = withTemplateRedactPatterns(
+    entry.config.defaultOperations,
+    presets,
+  );
+  return template.map((preset) => {
     const saved = savedByTool.get(preset.toolId);
     return {
       ...(saved ?? preset),
@@ -306,9 +319,10 @@ function initialWizardState(
   entry: CatalogueEntry,
   aiClassificationEnabled: boolean,
   hasSetupConfig: boolean,
+  presets: readonly RedactPreset[],
 ): PolicySetupState {
   const { category, config, policy } = entry;
-  const seeded = seedTools(entry);
+  const seeded = seedTools(entry, presets);
   return {
     categoryId: category.id,
     policyId: policy?.state.backendId,
@@ -423,13 +437,19 @@ function PolicySetupWizardBody({
 }) {
   const { t } = useTranslation();
   const aiClassificationEnabled = useAiClassificationEnabled();
+  const redactPresets = useRedactPresets();
 
   const { category, config, policy } = entry;
   const isEdit = policy != null;
   const isClassification = category.id === "classification";
   const isRouting = category.id === "routing";
   const [form, setForm] = useState(() =>
-    initialWizardState(entry, aiClassificationEnabled, Boolean(setupConfig)),
+    initialWizardState(
+      entry,
+      aiClassificationEnabled,
+      Boolean(setupConfig),
+      redactPresets,
+    ),
   );
   const {
     routing,
@@ -446,7 +466,12 @@ function PolicySetupWizardBody({
     form.policyId !== policy?.state.backendId
   ) {
     setForm(
-      initialWizardState(entry, aiClassificationEnabled, Boolean(setupConfig)),
+      initialWizardState(
+        entry,
+        aiClassificationEnabled,
+        Boolean(setupConfig),
+        redactPresets,
+      ),
     );
   }
   const fieldValues = resolveFieldValues(entry);

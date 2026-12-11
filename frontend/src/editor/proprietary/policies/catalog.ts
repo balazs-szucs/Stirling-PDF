@@ -9,7 +9,7 @@ import {
   type UntypedPolicyEndpoint,
 } from "@editor/policies/operations";
 import type { ToolEndpoint } from "@editor/types/toolApiTypes";
-import { presetPatterns } from "@editor/data/redactPresets";
+import { presetPatterns, type RedactPreset } from "@editor/data/redactPresets";
 import type {
   WirePipelineInput,
   WirePipelineStep,
@@ -156,7 +156,26 @@ export function humanizeEndpoint(
     .trim();
 }
 
-const DEFAULT_PII_PATTERNS = presetPatterns(["ssn", "card"]);
+/** Preset ids the security template redacts by default; patterns resolve from the backend catalogue when a policy is seeded. */
+export const SECURITY_TEMPLATE_PRESET_IDS = ["ssn", "card"] as const;
+
+/**
+ * Fills a template redact step with the backend patterns for
+ * {@link SECURITY_TEMPLATE_PRESET_IDS}. The static template carries no pattern
+ * text: the catalogue is backend-served, so resolution happens at seed time.
+ */
+export function withTemplateRedactPatterns(
+  steps: readonly PolicyToolStep[],
+  presets: readonly RedactPreset[],
+): PolicyToolStep[] {
+  const patterns = presetPatterns(presets, SECURITY_TEMPLATE_PRESET_IDS);
+  if (patterns.length === 0) return [...steps];
+  return steps.map((step) =>
+    step.toolId === "redact"
+      ? { ...step, params: { ...step.params, wordsToRedact: patterns } }
+      : step,
+  );
+}
 
 export const POLICY_CATEGORIES: PolicyCategory[] = [
   {
@@ -226,7 +245,7 @@ export const POLICY_CONFIG: Record<string, PolicyConfigDef> = {
       policyStep("redact", {
         useRegex: true,
         convertPDFToImage: true,
-        wordsToRedact: DEFAULT_PII_PATTERNS,
+        wordsToRedact: [],
       }),
       // JavaScript removal only; the tool enables removeEmbeddedFiles by default, so turn it off.
       policyStep("sanitize", { removeEmbeddedFiles: false }),

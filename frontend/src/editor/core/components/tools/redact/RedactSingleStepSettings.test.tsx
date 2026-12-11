@@ -3,7 +3,23 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import RedactSingleStepSettings from "@editor/components/tools/redact/RedactSingleStepSettings";
 import { defaultParameters } from "@editor/hooks/tools/redact/useRedactParameters";
-import { presetPatterns } from "@editor/data/redactPresets";
+import { presetPatterns, type RedactPreset } from "@editor/data/redactPresets";
+
+// Stand-in for the backend-served catalogue these tests exercise.
+const PRESETS: RedactPreset[] = [
+  {
+    id: "email",
+    label: "Email addresses",
+    pattern:
+      "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}\\b",
+  },
+  {
+    id: "phone",
+    label: "Phone numbers",
+    pattern:
+      "\\(\\d{3}\\)[ .-]?\\d{3}[ .-]?\\d{4}\\b|\\b\\d{3}([ .-])\\d{3}\\1\\d{4}\\b|\\+\\d{1,3}[ .-]?\\d{6,12}\\b|\\+\\d{1,3}(?:[ .-]\\d{2,4}){2,5}\\b|\\b0\\d{2,4}[ -]\\d{3,4}[ -]?\\d{3,4}\\b",
+  },
+];
 
 // Mock useTranslation
 vi.mock("react-i18next", () => ({
@@ -64,7 +80,7 @@ describe("RedactSingleStepSettings", () => {
   });
 
   test("opens saved presets in the picker, not the words list", () => {
-    const [email] = presetPatterns(["email"]);
+    const [email] = presetPatterns(PRESETS, ["email"]);
     render(
       <TestWrapper>
         <RedactSingleStepSettings
@@ -74,6 +90,7 @@ describe("RedactSingleStepSettings", () => {
             wordsToRedact: [email, "Confidential"],
           }}
           onParameterChange={mockOnParameterChange}
+          presets={PRESETS}
         />
       </TestWrapper>,
     );
@@ -86,7 +103,7 @@ describe("RedactSingleStepSettings", () => {
   });
 
   test("escapes a word added while a preset is selected", () => {
-    const [email] = presetPatterns(["email"]);
+    const [email] = presetPatterns(PRESETS, ["email"]);
     render(
       <TestWrapper>
         <RedactSingleStepSettings
@@ -96,6 +113,7 @@ describe("RedactSingleStepSettings", () => {
             wordsToRedact: [email],
           }}
           onParameterChange={mockOnParameterChange}
+          presets={PRESETS}
         />
       </TestWrapper>,
     );

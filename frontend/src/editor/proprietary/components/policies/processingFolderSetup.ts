@@ -10,8 +10,10 @@ import type { ProcessingRecordSummary } from "@editor/hooks/useProcessingFolders
 import {
   POLICY_CATEGORIES,
   POLICY_CONFIG,
+  withTemplateRedactPatterns,
   type CatalogueEntry,
 } from "@editor/policies/catalog";
+import type { RedactPreset } from "@editor/data/redactPresets";
 import {
   policyStepFromWire,
   policyStepToWire,
@@ -111,6 +113,7 @@ export function mergeFolderSteps(
 export function folderSetupEntry(
   preset: CatalogueEntry,
   existing?: ProcessingRecordSummary,
+  presets: readonly RedactPreset[] = [],
 ): CatalogueEntry {
   const record = existing ?? presetProcessingRecord(preset);
   if (!record) return preset;
@@ -153,8 +156,14 @@ export function folderSetupEntry(
     ...config,
     defaultOperations: [
       ...savedTools,
+      // Missing template tools only: a saved redact step keeps its stored patterns.
       ...(matchingPreset
-        ? config.defaultOperations.filter((tool) => !savedIds.has(tool.toolId))
+        ? withTemplateRedactPatterns(
+            config.defaultOperations.filter(
+              (tool) => !savedIds.has(tool.toolId),
+            ),
+            presets,
+          )
         : []),
     ],
   };

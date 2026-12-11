@@ -1,7 +1,7 @@
 import {
   presetIdOfPattern,
   presetPatterns,
-  type RedactPresetId,
+  type RedactPreset,
 } from "@editor/data/redactPresets";
 
 /**
@@ -29,26 +29,39 @@ export function unescapeRegexLiteral(word: string): string | null {
 }
 
 /** A preset pattern matched literally (Use Regex off) is just text, not a preset. */
-function isPresetWord(word: string, { useRegex }: RedactWords): boolean {
-  return useRegex && presetIdOfPattern(word) !== undefined;
+function isPresetWord(
+  presets: readonly RedactPreset[],
+  word: string,
+  { useRegex }: RedactWords,
+): boolean {
+  return useRegex && presetIdOfPattern(presets, word) !== undefined;
 }
 
-export function selectedPresetIds(words: RedactWords): RedactPresetId[] {
+export function selectedPresetIds(
+  presets: readonly RedactPreset[],
+  words: RedactWords,
+): string[] {
   if (!words.useRegex) return [];
   const ids = words.wordsToRedact
-    .map(presetIdOfPattern)
+    .map((w) => presetIdOfPattern(presets, w))
     .filter((id) => id !== undefined);
   return [...new Set(ids)];
 }
 
-function storedCustomWords(words: RedactWords): string[] {
-  return words.wordsToRedact.filter((w) => !isPresetWord(w, words));
+function storedCustomWords(
+  presets: readonly RedactPreset[],
+  words: RedactWords,
+): string[] {
+  return words.wordsToRedact.filter((w) => !isPresetWord(presets, w, words));
 }
 
 /** Custom words as the user typed them. */
-export function customWordsForDisplay(words: RedactWords): string[] {
-  const custom = storedCustomWords(words);
-  if (selectedPresetIds(words).length === 0) return custom;
+export function customWordsForDisplay(
+  presets: readonly RedactPreset[],
+  words: RedactWords,
+): string[] {
+  const custom = storedCustomWords(presets, words);
+  if (selectedPresetIds(presets, words).length === 0) return custom;
   return custom.map((w) => unescapeRegexLiteral(w) ?? w);
 }
 
@@ -58,20 +71,21 @@ export function customWordsForDisplay(words: RedactWords): string[] {
  * keep working.
  */
 export function withPresets(
+  presets: readonly RedactPreset[],
   words: RedactWords,
-  ids: readonly RedactPresetId[],
+  ids: readonly string[],
 ): RedactWords {
-  const custom = storedCustomWords(words);
+  const custom = storedCustomWords(presets, words);
   if (ids.length > 0) {
     return {
       wordsToRedact: [
-        ...presetPatterns(ids),
+        ...presetPatterns(presets, ids),
         ...(words.useRegex ? custom : custom.map(escapeRegexLiteral)),
       ],
       useRegex: true,
     };
   }
-  if (selectedPresetIds(words).length === 0) return words;
+  if (selectedPresetIds(presets, words).length === 0) return words;
   const literals = custom.map(unescapeRegexLiteral);
   if (literals.every((w) => w !== null)) {
     return { wordsToRedact: literals, useRegex: false };
@@ -80,21 +94,25 @@ export function withPresets(
 }
 
 export function withCustomWordAdded(
+  presets: readonly RedactPreset[],
   words: RedactWords,
   word: string,
 ): RedactWords {
   const stored =
-    selectedPresetIds(words).length > 0 ? escapeRegexLiteral(word) : word;
+    selectedPresetIds(presets, words).length > 0
+      ? escapeRegexLiteral(word)
+      : word;
   return { ...words, wordsToRedact: [...words.wordsToRedact, stored] };
 }
 
 /** `index` counts custom words only, as {@link customWordsForDisplay} lists them. */
 export function withCustomWordRemoved(
+  presets: readonly RedactPreset[],
   words: RedactWords,
   index: number,
 ): RedactWords {
   const positions = words.wordsToRedact.flatMap((w, i) =>
-    isPresetWord(w, words) ? [] : [i],
+    isPresetWord(presets, w, words) ? [] : [i],
   );
   const target = positions[index];
   return {

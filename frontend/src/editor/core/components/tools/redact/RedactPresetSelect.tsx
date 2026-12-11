@@ -1,14 +1,14 @@
 import { Checkbox, Stack } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import {
-  REDACT_PRESETS,
   isRedactPresetId,
-  type RedactPresetId,
+  type RedactPreset,
 } from "@editor/data/redactPresets";
 
 interface RedactPresetSelectProps {
-  value: RedactPresetId[];
-  onChange: (ids: RedactPresetId[]) => void;
+  presets: readonly RedactPreset[];
+  value: string[];
+  onChange: (ids: string[]) => void;
   disabled?: boolean;
 }
 
@@ -17,20 +17,24 @@ interface RedactPresetSelectProps {
  * how the chosen ids land in `wordsToRedact`.
  */
 export function RedactPresetSelect({
+  presets,
   value,
   onChange,
   disabled,
 }: RedactPresetSelectProps) {
   const { t } = useTranslation();
+  if (presets.length === 0) return null;
   return (
     <Checkbox.Group
       label={t("redact.presets.title", "Common types")}
       value={value}
-      onChange={(values) => onChange(values.filter(isRedactPresetId))}
+      onChange={(values) =>
+        onChange(values.filter((id) => isRedactPresetId(presets, id)))
+      }
       disabled={disabled}
     >
       <Stack gap="xs" mt="xs">
-        {REDACT_PRESETS.map((preset) => (
+        {presets.map((preset) => (
           <Checkbox
             key={preset.id}
             value={preset.id}

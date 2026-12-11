@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  REDACT_PRESETS,
   presetIdOfPattern,
   presetPatterns,
+  type RedactPreset,
 } from "@editor/data/redactPresets";
 import {
   customWordsForDisplay,
@@ -14,7 +14,22 @@ import {
   withPresets,
 } from "@editor/components/tools/redact/redactWords";
 
-const [EMAIL, PHONE] = presetPatterns(["email", "phone"]);
+// Stand-in for the backend-served catalogue these tests exercise.
+const PRESETS: RedactPreset[] = [
+  {
+    id: "email",
+    label: "Email addresses",
+    pattern:
+      "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}\\b",
+  },
+  {
+    id: "phone",
+    label: "Phone numbers",
+    pattern:
+      "\\(\\d{3}\\)[ .-]?\\d{3}[ .-]?\\d{4}\\b|\\b\\d{3}([ .-])\\d{3}\\1\\d{4}\\b|\\+\\d{1,3}[ .-]?\\d{6,12}\\b|\\+\\d{1,3}(?:[ .-]\\d{2,4}){2,5}\\b|\\b0\\d{2,4}[ -]\\d{3,4}[ -]?\\d{3,4}\\b",
+  },
+];
+const [EMAIL, PHONE] = presetPatterns(PRESETS, ["email", "phone"]);
 const LOOSE_CARD_REGEX =
   "\\b(?:4\\d{12}(?:\\d{3})?|5[1-5]\\d{14}|3[47]\\d{13}|6(?:011|5\\d{2})\\d{12})\\b";
 
@@ -24,9 +39,9 @@ function matchesOf(pattern: string, text: string): string[] {
 
 describe("redact presets", () => {
   test("every preset maps to its own pattern and back", () => {
-    for (const preset of REDACT_PRESETS) {
-      expect(presetPatterns([preset.id])).toEqual([preset.pattern]);
-      expect(presetIdOfPattern(preset.pattern)).toBe(preset.id);
+    for (const preset of PRESETS) {
+      expect(presetPatterns(PRESETS, [preset.id])).toEqual([preset.pattern]);
+      expect(presetIdOfPattern(PRESETS, preset.pattern)).toBe(preset.id);
     }
   });
 
@@ -51,22 +66,22 @@ describe("reading a saved word list", () => {
       useRegex: true,
     };
 
-    expect(selectedPresetIds(words)).toEqual(["phone", "email"]);
-    expect(customWordsForDisplay(words)).toEqual(["Confidential"]);
+    expect(selectedPresetIds(PRESETS, words)).toEqual(["phone", "email"]);
+    expect(customWordsForDisplay(PRESETS, words)).toEqual(["Confidential"]);
   });
 
   test("a regex that is not a preset is a custom entry", () => {
     const words = { wordsToRedact: [LOOSE_CARD_REGEX], useRegex: true };
 
-    expect(selectedPresetIds(words)).toEqual([]);
-    expect(customWordsForDisplay(words)).toEqual([LOOSE_CARD_REGEX]);
+    expect(selectedPresetIds(PRESETS, words)).toEqual([]);
+    expect(customWordsForDisplay(PRESETS, words)).toEqual([LOOSE_CARD_REGEX]);
   });
 
   test("a preset pattern matched literally is not a preset", () => {
     const words = { wordsToRedact: [EMAIL], useRegex: false };
 
-    expect(selectedPresetIds(words)).toEqual([]);
-    expect(customWordsForDisplay(words)).toEqual([EMAIL]);
+    expect(selectedPresetIds(PRESETS, words)).toEqual([]);
+    expect(customWordsForDisplay(PRESETS, words)).toEqual([EMAIL]);
   });
 
   test("shows escaped custom words as typed while a preset is selected", () => {
@@ -75,7 +90,10 @@ describe("reading a saved word list", () => {
       useRegex: true,
     };
 
-    expect(customWordsForDisplay(words)).toEqual(["J. Smith (Jr.)", "\\d{4}"]);
+    expect(customWordsForDisplay(PRESETS, words)).toEqual([
+      "J. Smith (Jr.)",
+      "\\d{4}",
+    ]);
   });
 });
 
@@ -106,6 +124,7 @@ describe("escaping custom words", () => {
 describe("changing the selection", () => {
   test("the first preset escapes plain words and turns Use Regex on", () => {
     const next = withPresets(
+      PRESETS,
       { wordsToRedact: ["J. Smith (Jr.)"], useRegex: false },
       ["email"],
     );
@@ -117,15 +136,18 @@ describe("changing the selection", () => {
   });
 
   test("custom regexes are kept as they are", () => {
-    const next = withPresets({ wordsToRedact: ["\\d{4}"], useRegex: true }, [
-      "email",
-    ]);
+    const next = withPresets(
+      PRESETS,
+      { wordsToRedact: ["\\d{4}"], useRegex: true },
+      ["email"],
+    );
 
     expect(next.wordsToRedact).toEqual([EMAIL, "\\d{4}"]);
   });
 
   test("swapping presets keeps custom words", () => {
     const next = withPresets(
+      PRESETS,
       { wordsToRedact: [EMAIL, "Confidential"], useRegex: true },
       ["phone"],
     );
@@ -135,6 +157,7 @@ describe("changing the selection", () => {
 
   test("clearing the last preset restores plain words", () => {
     const next = withPresets(
+      PRESETS,
       { wordsToRedact: [EMAIL, "J\\. Smith \\(Jr\\.\\)"], useRegex: true },
       [],
     );
@@ -147,6 +170,7 @@ describe("changing the selection", () => {
 
   test("clearing the last preset keeps Use Regex on for a real regex", () => {
     const next = withPresets(
+      PRESETS,
       { wordsToRedact: [EMAIL, "J\\. Smith", "\\d{4}"], useRegex: true },
       [],
     );
@@ -159,6 +183,7 @@ describe("changing the selection", () => {
 
   test("adding a word while a preset is selected escapes it", () => {
     const next = withCustomWordAdded(
+      PRESETS,
       { wordsToRedact: [EMAIL], useRegex: true },
       "J. Smith (Jr.)",
     );
@@ -168,6 +193,7 @@ describe("changing the selection", () => {
 
   test("adding a word with no preset stores it as typed", () => {
     const next = withCustomWordAdded(
+      PRESETS,
       { wordsToRedact: [], useRegex: false },
       "J. Smith",
     );
@@ -177,6 +203,7 @@ describe("changing the selection", () => {
 
   test("removing counts custom words only", () => {
     const next = withCustomWordRemoved(
+      PRESETS,
       { wordsToRedact: ["First", EMAIL, "Second"], useRegex: true },
       1,
     );

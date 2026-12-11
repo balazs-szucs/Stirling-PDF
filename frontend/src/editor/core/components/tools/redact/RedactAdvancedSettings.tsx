@@ -4,6 +4,10 @@ import { RedactParameters } from "@editor/hooks/tools/redact/useRedactParameters
 import { Z_INDEX_AUTOMATE_DROPDOWN } from "@editor/styles/zIndex";
 import { infoLabelProps } from "@editor/components/tools/shared/infoLabel";
 import { selectedPresetIds } from "@editor/components/tools/redact/redactWords";
+import {
+  useRedactPresets,
+  type RedactPreset,
+} from "@editor/data/redactPresets";
 
 interface RedactAdvancedSettingsProps {
   parameters: RedactParameters;
@@ -12,15 +16,20 @@ interface RedactAdvancedSettingsProps {
     value: RedactParameters[K],
   ) => void;
   disabled?: boolean;
+  /** Defaults to the backend-served catalogue from the app config. */
+  presets?: readonly RedactPreset[];
 }
 
 const RedactAdvancedSettings = ({
   parameters,
   onParameterChange,
   disabled = false,
+  presets: presetsProp,
 }: RedactAdvancedSettingsProps) => {
   const { t } = useTranslation();
-  const regexLocked = selectedPresetIds(parameters).length > 0;
+  const configPresets = useRedactPresets();
+  const presets = presetsProp ?? configPresets;
+  const regexLocked = selectedPresetIds(presets, parameters).length > 0;
 
   return (
     <Stack gap="md">

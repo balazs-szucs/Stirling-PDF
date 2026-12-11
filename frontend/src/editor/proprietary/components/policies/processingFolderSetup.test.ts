@@ -53,6 +53,23 @@ describe("folder processing edits", () => {
     expect(result[0].parameters).toMatchObject({ customServerOption: "keep" });
   });
 
+  it("fills a missing template redact step from the backend presets", () => {
+    const entry = folderSetupEntry(
+      preset("classification"),
+      { ...saved, steps: [saved.steps[1]] },
+      [
+        { id: "ssn", label: "Social Security numbers", pattern: "ssn-pattern" },
+        { id: "card", label: "Credit / debit cards", pattern: "card-pattern" },
+      ],
+    );
+    const redact = entry.config.defaultOperations.find(
+      (step) => step.toolId === "redact",
+    );
+    expect(redact?.params).toMatchObject({
+      wordsToRedact: ["ssn-pattern", "card-pattern"],
+    });
+  });
+
   it("keeps the matching preset's omitted tools available when reopening a folder", () => {
     const entry = folderSetupEntry(preset("classification"), {
       ...saved,

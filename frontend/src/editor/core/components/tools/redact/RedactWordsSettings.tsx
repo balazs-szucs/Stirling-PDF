@@ -10,6 +10,10 @@ import {
   withPresets,
   type RedactWords,
 } from "@editor/components/tools/redact/redactWords";
+import {
+  useRedactPresets,
+  type RedactPreset,
+} from "@editor/data/redactPresets";
 
 interface RedactWordsSettingsProps {
   parameters: RedactParameters;
@@ -18,13 +22,18 @@ interface RedactWordsSettingsProps {
     value: RedactParameters[K],
   ) => void;
   disabled?: boolean;
+  /** Defaults to the backend-served catalogue from the app config. */
+  presets?: readonly RedactPreset[];
 }
 
 export default function RedactWordsSettings({
   parameters,
   onParameterChange,
   disabled,
+  presets: presetsProp,
 }: RedactWordsSettingsProps) {
+  const configPresets = useRedactPresets();
+  const presets = presetsProp ?? configPresets;
   const apply = (next: RedactWords) => {
     onParameterChange("wordsToRedact", next.wordsToRedact);
     if (next.useRegex !== parameters.useRegex) {
@@ -35,15 +44,18 @@ export default function RedactWordsSettings({
   return (
     <Stack gap="md">
       <RedactPresetSelect
-        value={selectedPresetIds(parameters)}
-        onChange={(ids) => apply(withPresets(parameters, ids))}
+        presets={presets}
+        value={selectedPresetIds(presets, parameters)}
+        onChange={(ids) => apply(withPresets(presets, parameters, ids))}
         disabled={disabled}
       />
       <WordsToRedactInput
-        wordsToRedact={customWordsForDisplay(parameters)}
-        onAddWord={(word) => apply(withCustomWordAdded(parameters, word))}
+        wordsToRedact={customWordsForDisplay(presets, parameters)}
+        onAddWord={(word) =>
+          apply(withCustomWordAdded(presets, parameters, word))
+        }
         onRemoveWord={(index) =>
-          apply(withCustomWordRemoved(parameters, index))
+          apply(withCustomWordRemoved(presets, parameters, index))
         }
         disabled={disabled}
       />

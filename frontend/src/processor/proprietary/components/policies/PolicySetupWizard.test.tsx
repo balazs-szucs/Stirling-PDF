@@ -47,6 +47,20 @@ vi.mock("@processor/api/sources", () => ({
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 
+// The wizard seeds template redact patterns from the backend-served
+// catalogue; stand in for it with marker patterns.
+vi.mock("@editor/data/redactPresets", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@editor/data/redactPresets")>();
+  return {
+    ...actual,
+    useRedactPresets: () => [
+      { id: "ssn", label: "Social Security numbers", pattern: "ssn-pattern" },
+      { id: "card", label: "Credit / debit cards", pattern: "card-pattern" },
+    ],
+  };
+});
+
 const aiClassificationEnabled = { value: true };
 vi.mock("@editor/hooks/useAiClassificationEnabled", () => ({
   useAiClassificationEnabled: () => aiClassificationEnabled.value,

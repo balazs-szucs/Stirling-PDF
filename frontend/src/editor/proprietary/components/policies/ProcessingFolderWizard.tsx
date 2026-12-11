@@ -4,6 +4,7 @@ import { Banner, Button, InfoTooltip, Modal } from "@editor/ui";
 import { Icon } from "@editor/ui/Icon";
 import { folderKind, type FolderRecord } from "@editor/types/folder";
 import { useAiClassificationEnabled } from "@editor/hooks/useAiClassificationEnabled";
+import { useRedactPresets } from "@editor/data/redactPresets";
 import type {
   PolicySetupResult,
   CatalogueEntry,
@@ -105,9 +106,10 @@ export function ProcessingFolderWizard({
   const existing = folder ? recordFor(folder) : undefined;
   const savedSteps = existing ?? presetProcessingRecord(preset);
   const unsupportedSteps = savedSteps && !canEditFolderSteps(savedSteps);
+  const redactPresets = useRedactPresets();
   const entry = useMemo(
-    () => folderSetupEntry(preset, existing),
-    [preset, existing],
+    () => folderSetupEntry(preset, existing, redactPresets),
+    [preset, existing, redactPresets],
   );
   const local =
     target?.kind === "local" || (folder && folderKind(folder) === "local");

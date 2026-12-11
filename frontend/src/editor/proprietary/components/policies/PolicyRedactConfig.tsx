@@ -4,7 +4,8 @@ import { selectedPresetIds } from "@editor/components/tools/redact/redactWords";
 import {
   presetIdOfPattern,
   presetPatterns,
-  type RedactPresetId,
+  useRedactPresets,
+  type RedactPreset,
 } from "@editor/data/redactPresets";
 import type { RedactParameters } from "@editor/hooks/tools/redact/useRedactParameters";
 
@@ -12,6 +13,8 @@ interface PolicyRedactConfigProps {
   parameters: RedactParameters;
   onChange: (parameters: RedactParameters) => void;
   disabled?: boolean;
+  /** Defaults to the backend-served catalogue from the app config. */
+  presets?: readonly RedactPreset[];
 }
 
 /**
@@ -24,7 +27,10 @@ export function PolicyRedactConfig({
   parameters,
   onChange,
   disabled,
+  presets: presetsProp,
 }: PolicyRedactConfigProps) {
+  const configPresets = useRedactPresets();
+  const presets = presetsProp ?? configPresets;
   // Lock the non-PII params once on mount (empty deps); the picker manages the
   // pattern list and preserves these via its spread.
   useEffect(() => {
@@ -44,15 +50,15 @@ export function PolicyRedactConfig({
 
   // Custom entries stay as stored: they are already regexes, since a policy
   // always runs with Use Regex on.
-  const handleChange = (ids: RedactPresetId[]) => {
+  const handleChange = (ids: string[]) => {
     onChange({
       ...parameters,
       mode: "automatic",
       useRegex: true,
       wordsToRedact: [
-        ...presetPatterns(ids),
+        ...presetPatterns(presets, ids),
         ...parameters.wordsToRedact.filter(
-          (w) => presetIdOfPattern(w) === undefined,
+          (w) => presetIdOfPattern(presets, w) === undefined,
         ),
       ],
     });
@@ -60,7 +66,8 @@ export function PolicyRedactConfig({
 
   return (
     <RedactPresetSelect
-      value={selectedPresetIds(parameters)}
+      presets={presets}
+      value={selectedPresetIds(presets, parameters)}
       onChange={handleChange}
       disabled={disabled}
     />
