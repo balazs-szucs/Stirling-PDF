@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.util.Set;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -86,7 +87,10 @@ public class ConvertPDFToOffice {
     public ResponseEntity<Resource> processPdfToRTForTXT(
             @ModelAttribute PdfToTextOrRTFRequest request) throws IOException {
         MultipartFile inputFile = request.getFileInput();
-        String outputFormat = request.getOutputFormat();
+        String outputFormat =
+                request.getOutputFormat() == null
+                        ? null
+                        : request.getOutputFormat().trim().toLowerCase(Locale.ROOT);
         boolean plainText = "txt".equals(outputFormat);
         // The interceptor only sees pdf-to-text; RTF has its own key, which removal must honour.
         // Other formats are left to the 400 below.
@@ -146,19 +150,27 @@ public class ConvertPDFToOffice {
     private ResponseEntity<Resource> convert(
             MultipartFile input, String format, Set<String> formats, MediaType type)
             throws IOException {
-        boolean pdf = MediaType.APPLICATION_PDF_VALUE.equals(input.getContentType());
-        if (format == null || !formats.contains(format) || !pdf) {
-            return ResponseEntity.badRequest().build();
+        String normalizedFormat = format == null ? null : format.trim().toLowerCase(Locale.ROOT);
+        if (normalizedFormat == null || !formats.contains(normalizedFormat)) {
+            throw ExceptionUtils.createIllegalArgumentException(
+                    "error.unsupportedOutputFormat",
+                    "Unsupported output format {0}. Supported formats: {1}",
+                    format,
+                    formats);
         }
-        TempFile out = tempFileManager.createManagedTempFile("." + format);
+        // The part Content-Type is client-chosen (curl sends application/octet-stream for a
+        // valid PDF part), so it must not gate conversion; load() below validates the actual
+        // PDF bytes and rejects non-PDFs as corrupted.
+        TempFile out = tempFileManager.createManagedTempFile("." + normalizedFormat);
         try (PDDocument document = pdfDocumentFactory.load(input)) {
             officeConversionService.convert(
-                    document, out.getPath(), format, officeConversionService.settings());
+                    document, out.getPath(), normalizedFormat, officeConversionService.settings());
         } catch (Exception e) {
             out.close();
             throw e;
         }
-        String fileName = GeneralUtils.generateFilename(input.getOriginalFilename(), "." + format);
+        String fileName =
+                GeneralUtils.generateFilename(input.getOriginalFilename(), "." + normalizedFormat);
         return WebResponseUtils.fileToWebResponse(out, fileName, type);
     }
 }

@@ -133,7 +133,10 @@ class ConvertPDFToOfficeTest {
         PdfToWordRequest request = new PdfToWordRequest();
         request.setFileInput(createPdfFile());
 
-        assertEquals(400, controller.processPdfToWord(request).getStatusCode().value());
+        // Typed failure: GlobalExceptionHandler maps it to a 400 ProblemDetail (previously an
+        // empty-body 400 that never said which formats were supported).
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class, () -> controller.processPdfToWord(request));
         Mockito.verify(officeConversionService, Mockito.never())
                 .convert(any(PDDocument.class), any(), any(), any());
     }

@@ -136,15 +136,21 @@ class ConvertPDFToOfficeMoreTest {
         }
 
         @Test
-        @DisplayName("non-PDF input returns 400 without converting")
+        @DisplayName("non-PDF content is rejected by the loader instead of the Content-Type")
         void presentationNonPdfReturnsBadRequest() throws Exception {
             PdfToPresentationRequest request = new PdfToPresentationRequest();
             request.setFileInput(nonPdfFile());
             request.setOutputFormat("pptx");
+            when(pdfDocumentFactory.load(any(MockMultipartFile.class)))
+                    .thenThrow(
+                            stirling.software.common.util.ExceptionUtils
+                                    .createPdfCorruptedException(
+                                            "during presentation conversion",
+                                            new IOException("Invalid PDF header")));
 
-            ResponseEntity<Resource> response = controller.processPdfToPresentation(request);
-
-            assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+            assertThrows(
+                    stirling.software.common.util.ExceptionUtils.PdfCorruptedException.class,
+                    () -> controller.processPdfToPresentation(request));
         }
 
         @Test
@@ -184,15 +190,47 @@ class ConvertPDFToOfficeMoreTest {
         }
 
         @Test
-        @DisplayName("unsupported output format returns 400")
+        @DisplayName("unsupported output format throws a typed 400 naming the format")
         void wordUnsupportedFormatReturnsBadRequest() throws Exception {
             PdfToWordRequest request = new PdfToWordRequest();
             request.setFileInput(pdfFile());
             request.setOutputFormat("bogus");
 
-            ResponseEntity<Resource> response = controller.processPdfToWord(request);
+            IllegalArgumentException e =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> controller.processPdfToWord(request));
+            assertTrue(e.getMessage().contains("bogus"), e.getMessage());
+            assertTrue(e.getMessage().contains("docx"), e.getMessage());
+        }
 
-            assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        @Test
+        @DisplayName("octet-stream PDF part and uppercase format still convert")
+        void wordOctetStreamPdfPartConverts() throws Exception {
+            PdfToWordRequest request = new PdfToWordRequest();
+            request.setFileInput(
+                    new MockMultipartFile(
+                            "fileInput",
+                            "document.pdf",
+                            MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                            "%PDF-1.4".getBytes(StandardCharsets.UTF_8)));
+            request.setOutputFormat("DOCX");
+
+            try (MockedStatic<ProcessExecutor> mockedFactory = mockStatic(ProcessExecutor.class)) {
+                stubConverterWritesOutput();
+
+                ResponseEntity<Resource> response = controller.processPdfToWord(request);
+
+                assertEquals(HttpStatus.OK, response.getStatusCode());
+                assertTrue(readResource(response.getBody()).length > 0);
+                assertTrue(
+                        response.getHeaders()
+                                .getContentDisposition()
+                                .getFilename()
+                                .endsWith(".docx"),
+                        String.valueOf(
+                                response.getHeaders().getContentDisposition().getFilename()));
+            }
         }
     }
 
@@ -296,9 +334,9 @@ class ConvertPDFToOfficeMoreTest {
 
             try (MockedStatic<ProcessExecutor> mockedFactory = mockStatic(ProcessExecutor.class)) {
                 for (String format : new String[] {"docx", null}) {
-                    assertEquals(
-                            HttpStatus.BAD_REQUEST,
-                            controller.processPdfToRTForTXT(textRequest(format)).getStatusCode(),
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> controller.processPdfToRTForTXT(textRequest(format)),
                             String.valueOf(format));
                 }
                 mockedFactory.verifyNoInteractions();
@@ -310,9 +348,9 @@ class ConvertPDFToOfficeMoreTest {
         void textEndpointRejectsOtherOfficeFormats() throws Exception {
             try (MockedStatic<ProcessExecutor> mockedFactory = mockStatic(ProcessExecutor.class)) {
                 for (String format : new String[] {"doc", "docx", "odt", "xml"}) {
-                    assertEquals(
-                            HttpStatus.BAD_REQUEST,
-                            controller.processPdfToRTForTXT(textRequest(format)).getStatusCode(),
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> controller.processPdfToRTForTXT(textRequest(format)),
                             format);
                 }
                 mockedFactory.verifyNoInteractions();
@@ -326,8 +364,8 @@ class ConvertPDFToOfficeMoreTest {
             request.setFileInput(pdfFile());
             request.setOutputFormat("xml");
 
-            assertEquals(
-                    HttpStatus.BAD_REQUEST, controller.processPdfToWord(request).getStatusCode());
+            assertThrows(
+                    IllegalArgumentException.class, () -> controller.processPdfToWord(request));
         }
 
         @Test
@@ -367,14 +405,20 @@ class ConvertPDFToOfficeMoreTest {
         }
 
         @Test
-        @DisplayName("non-PDF input returns 400 for xml conversion")
+        @DisplayName("non-PDF content is rejected by the loader for xml conversion")
         void xmlNonPdfReturnsBadRequest() throws Exception {
             PDFFile file = new PDFFile();
             file.setFileInput(nonPdfFile());
+            when(pdfDocumentFactory.load(any(MockMultipartFile.class)))
+                    .thenThrow(
+                            stirling.software.common.util.ExceptionUtils
+                                    .createPdfCorruptedException(
+                                            "during xml conversion",
+                                            new IOException("Invalid PDF header")));
 
-            ResponseEntity<Resource> response = controller.processPdfToXML(file);
-
-            assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+            assertThrows(
+                    stirling.software.common.util.ExceptionUtils.PdfCorruptedException.class,
+                    () -> controller.processPdfToXML(file));
         }
     }
 }
