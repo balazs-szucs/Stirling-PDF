@@ -256,8 +256,8 @@ public class MergeController {
         boolean generateToc = request.isGenerateToc();
 
         MultipartFile[] files = request.getFileInput();
-        if (files == null) {
-            files = new MultipartFile[0];
+        if (files == null || files.length == 0) {
+            throw ExceptionUtils.createFileNullOrEmptyException();
         }
 
         if (fileOrder != null && !fileOrder.isBlank()) {
@@ -295,6 +295,14 @@ public class MergeController {
                     ExceptionUtils.logException("PDF pre-validate", e);
                     invalidIndexes.add(index);
                 }
+            }
+
+            if (!invalidIndexes.isEmpty()) {
+                IOException cause =
+                        new IOException("Unreadable PDF input at index " + invalidIndexes.get(0));
+                throw invalidIndexes.size() == 1
+                        ? ExceptionUtils.createPdfCorruptedException("during merge", cause)
+                        : ExceptionUtils.createMultiplePdfCorruptedException(cause);
             }
 
             int[] pageCounts;
@@ -459,7 +467,7 @@ public class MergeController {
                 }
             }
         } catch (RuntimeException e) {
-            throw new IOException("JPDFium merge failed", e);
+            throw new IOException("JPDFium merge failed: " + e.getMessage(), e);
         } finally {
             for (PdfDocument doc : docs) {
                 try {

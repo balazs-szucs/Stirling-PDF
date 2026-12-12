@@ -35,6 +35,7 @@ import stirling.software.common.model.tool.ToolArity;
 import stirling.software.common.model.tool.ToolFormat;
 import stirling.software.common.model.tool.ToolIO;
 import stirling.software.common.service.CustomPDFDocumentFactory;
+import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.FormUtils;
 import stirling.software.common.util.GeneralUtils;
 import stirling.software.common.util.TempFile;
@@ -67,6 +68,9 @@ public class SplitPDFController {
             throws IOException {
 
         MultipartFile file = request.getFileInput();
+        if (file == null || file.isEmpty()) {
+            throw ExceptionUtils.createFileNullOrEmptyException();
+        }
         TempFile outputTempFile = new TempFile(tempFileManager, ".zip");
         try {
             try (TempFile sourceTempFile = new TempFile(tempFileManager, ".pdf")) {

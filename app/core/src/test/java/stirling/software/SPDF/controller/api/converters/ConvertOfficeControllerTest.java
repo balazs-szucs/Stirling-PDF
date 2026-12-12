@@ -158,6 +158,30 @@ class ConvertOfficeControllerTest {
     class InputValidation {
 
         @Test
+        @DisplayName("empty file throws file-null-or-empty exception")
+        void emptyFile() {
+            MockMultipartFile file =
+                    new MockMultipartFile(
+                            "fileInput",
+                            "empty.docx",
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            new byte[0]);
+            assertThatThrownBy(() -> controller.convertToPdf(file))
+                    .isInstanceOf(
+                            stirling.software.common.util.ExceptionUtils.FileValidationException
+                                    .class);
+        }
+
+        @Test
+        @DisplayName("null file throws file-null-or-empty exception")
+        void nullFile() {
+            assertThatThrownBy(() -> controller.convertToPdf(null))
+                    .isInstanceOf(
+                            stirling.software.common.util.ExceptionUtils.FileValidationException
+                                    .class);
+        }
+
+        @Test
         @DisplayName("blank filename throws file-no-name exception")
         void blankFilename() {
             MockMultipartFile file =

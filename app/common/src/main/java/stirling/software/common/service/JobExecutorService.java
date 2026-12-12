@@ -165,7 +165,7 @@ public class JobExecutorService {
                                     capturedJobIdForQueue,
                                     e.getMessage(),
                                     e);
-                            taskManager.setError(capturedJobIdForQueue, e.getMessage());
+                            taskManager.setError(capturedJobIdForQueue, userVisibleJobError(e));
                             throw e;
                         } finally {
                             stirling.software.common.util.JobContext.clear();
@@ -208,7 +208,7 @@ public class JobExecutorService {
                                 taskManager.setError(jobId, "Job timed out");
                             } catch (Exception e) {
                                 log.error("Error executing job {}: {}", jobId, e.getMessage(), e);
-                                taskManager.setError(jobId, e.getMessage());
+                                taskManager.setError(jobId, userVisibleJobError(e));
                             } finally {
                                 stirling.software.common.util.JobContext.clear();
                             }
@@ -236,36 +236,122 @@ public class JobExecutorService {
                 return ResponseEntity.internalServerError()
                         .body(Map.of("error", "Job timed out after " + timeoutToUse + " ms"));
             } catch (RuntimeException e) {
-                Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-                for (Throwable nested = e;
-                        nested != null && seen.add(nested);
-                        nested = nested.getCause()) {
-                    if (nested instanceof org.springframework.web.ErrorResponseException response) {
-                        throw response;
-                    }
-                }
-                Throwable cause = e.getCause();
-                if (e instanceof IllegalArgumentException
-                        || cause
-                                instanceof
-                                stirling.software.common.util.ExceptionUtils.BaseAppException
-                        || cause
-                                instanceof
-                                stirling.software.common.util.ExceptionUtils
-                                        .BaseValidationException) {
-                    throw e;
-                }
-                log.error("Error executing synchronous job: {}", e.getMessage(), e);
-                return ResponseEntity.internalServerError()
-                        .body(Map.of("error", "Job failed: " + e.getMessage()));
+                throw unwrapJobError(e);
             } catch (Exception e) {
                 log.error("Error executing synchronous job: {}", e.getMessage(), e);
-                return ResponseEntity.internalServerError()
-                        .body(Map.of("error", "Job failed: " + e.getMessage()));
+                throw unwrapJobError(e);
             } finally {
                 stirling.software.common.util.JobContext.clear();
             }
         }
+    }
+
+    /**
+     * Normalizes a synchronous job failure for the global exception handler instead of squashing it
+     * into a 500 {@code {"error":"Job failed: <exception toString>"}} body (which also leaked the
+     * wrapper class name, e.g. {@code java.io.IOException: ...}).
+     *
+     * <p>The causal chain is walked because the job aspect and the timeout executor each add a
+     * wrapping layer: a typed application/validation exception is re-wrapped so it is the direct
+     * cause the handler's unwrapping ladder expects, an {@link IllegalArgumentException} is
+     * rethrown as itself, and an {@link IOException} is wrapped for the handler's IOException path.
+     * Anything else is rethrown unchanged so the handler produces its generic 500 ProblemDetail
+     * without echoing the raw exception message.
+     */
+    static RuntimeException unwrapJobError(Throwable error) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable nested = error;
+                nested != null && seen.add(nested);
+                nested = nested.getCause()) {
+            if (nested instanceof org.springframework.web.ErrorResponseException response) {
+                return response;
+            }
+        }
+        seen.clear();
+        for (Throwable nested = error;
+                nested != null && seen.add(nested);
+                nested = nested.getCause()) {
+            if (nested instanceof stirling.software.common.util.ExceptionUtils.BaseAppException) {
+                return nested == error && error instanceof RuntimeException runtime
+                        ? runtime
+                        : new RuntimeException(nested);
+            }
+            if (nested
+                    instanceof
+                    stirling.software.common.util.ExceptionUtils.BaseValidationException) {
+                return nested == error && error instanceof RuntimeException runtime
+                        ? runtime
+                        : new RuntimeException(nested);
+            }
+            if (nested instanceof IllegalArgumentException) {
+                return nested instanceof RuntimeException runtime
+                        ? runtime
+                        : new RuntimeException(nested);
+            }
+            if (nested instanceof IOException) {
+                return new RuntimeException(nested);
+            }
+        }
+        if (error instanceof RuntimeException runtime) {
+            logErrorForUnhandled(error);
+            return runtime;
+        }
+        logErrorForUnhandled(error);
+        return new RuntimeException(error);
+    }
+
+    private static void logErrorForUnhandled(Throwable error) {
+        log.error("Error executing synchronous job: {}", error.getMessage(), error);
+    }
+
+    /**
+     * The client-visible message for an asynchronous job failure recorded in the task store.
+     * Prefers the innermost typed/IO failure's own message so a wrapper's stringified cause ({@code
+     * java.io.IOException: ...}) never reaches the client.
+     */
+    static String userVisibleJobError(Throwable error) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable deepest = error;
+        for (Throwable nested = error;
+                nested != null && seen.add(nested);
+                nested = nested.getCause()) {
+            deepest = nested;
+            if (nested instanceof stirling.software.common.util.ExceptionUtils.BaseAppException
+                    || nested
+                            instanceof
+                            stirling.software.common.util.ExceptionUtils.BaseValidationException
+                    || nested instanceof IllegalArgumentException
+                    || nested instanceof IOException) {
+                String message = nested.getMessage();
+                if (message != null && !message.isBlank()) {
+                    return stripLeadingClassName(message);
+                }
+            }
+        }
+        String deepestMessage = deepest == null ? null : deepest.getMessage();
+        if (deepestMessage != null && !deepestMessage.isBlank()) {
+            return stripLeadingClassName(deepestMessage);
+        }
+        String message = error == null ? null : error.getMessage();
+        return message == null || message.isBlank() ? "Job failed" : stripLeadingClassName(message);
+    }
+
+    private static String stripLeadingClassName(String message) {
+        int colon = message.indexOf(": ");
+        if (colon > 0) {
+            String prefix = message.substring(0, colon);
+            if (!prefix.contains(" ")
+                    && prefix.chars()
+                            .allMatch(
+                                    ch ->
+                                            Character.isLetterOrDigit(ch)
+                                                    || ch == '.'
+                                                    || ch == '$'
+                                                    || ch == '_')) {
+                return message.substring(colon + 2);
+            }
+        }
+        return message;
     }
 
     private void processJobResult(String jobId, Object result) {
@@ -420,7 +506,7 @@ public class JobExecutorService {
             taskManager.setComplete(jobId);
         } catch (Exception e) {
             log.error("Error processing job result: {}", e.getMessage(), e);
-            taskManager.setError(jobId, "Error processing result: " + e.getMessage());
+            taskManager.setError(jobId, "Error processing result: " + userVisibleJobError(e));
         }
     }
 

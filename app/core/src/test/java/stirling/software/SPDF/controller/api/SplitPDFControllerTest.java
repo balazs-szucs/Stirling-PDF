@@ -1,6 +1,7 @@
 package stirling.software.SPDF.controller.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -44,6 +45,7 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import stirling.software.SPDF.model.api.SplitPagesRequest;
 import stirling.software.common.service.CustomPDFDocumentFactory;
+import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.TempFileManager;
 
 @ExtendWith(MockitoExtension.class)
@@ -151,6 +153,28 @@ class SplitPDFControllerTest {
             }
         }
         return counts;
+    }
+
+    @Test
+    @DisplayName("Missing file input is a typed validation error, not an NPE")
+    void missingFileInputIsValidationError() {
+        SplitPagesRequest request = new SplitPagesRequest();
+        request.setFileInput(null);
+        request.setPageNumbers("all");
+        assertThatThrownBy(() -> controller.splitPdf(request))
+                .isInstanceOf(ExceptionUtils.FileValidationException.class);
+    }
+
+    @Test
+    @DisplayName("Empty file input is a typed validation error")
+    void emptyFileInputIsValidationError() {
+        SplitPagesRequest request = new SplitPagesRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "empty.pdf", MediaType.APPLICATION_PDF_VALUE, new byte[0]));
+        request.setPageNumbers("all");
+        assertThatThrownBy(() -> controller.splitPdf(request))
+                .isInstanceOf(ExceptionUtils.FileValidationException.class);
     }
 
     @Test

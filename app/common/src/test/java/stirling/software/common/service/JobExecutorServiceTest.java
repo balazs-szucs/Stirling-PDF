@@ -16,6 +16,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -45,6 +46,7 @@ import org.springframework.http.ResponseEntity;
 import jakarta.servlet.http.HttpServletRequest;
 
 import stirling.software.common.model.job.JobResponse;
+import stirling.software.common.util.ExceptionUtils;
 
 @ExtendWith(MockitoExtension.class)
 class JobExecutorServiceTest {
@@ -232,21 +234,89 @@ class JobExecutorServiceTest {
 
     @Test
     void shouldHandleSyncJobError() {
-        // Given
+        // Given: an untyped failure is rethrown for the global handler's generic 500
+        // ProblemDetail instead of being squashed into a {"error":"Job failed: ..."} body.
         Supplier<Object> work =
                 () -> {
                     throw new RuntimeException("Test error");
                 };
 
-        // When
-        ResponseEntity<?> response = jobExecutorService.runJobGeneric(false, work);
+        RuntimeException thrown =
+                assertThrows(
+                        RuntimeException.class,
+                        () -> jobExecutorService.runJobGeneric(false, work));
 
-        // Then
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        assertEquals("Test error", thrown.getMessage());
+    }
 
-        @SuppressWarnings("unchecked")
-        Map<String, String> errorMap = (Map<String, String>) response.getBody();
-        assertEquals("Job failed: Test error", errorMap.get("error"));
+    @Test
+    void shouldRethrowWrappedIoExceptionForProblemDetailHandling() {
+        // Given: the job aspect wraps checked exceptions in RuntimeException; the wrapper's
+        // toString ("java.io.IOException: ...") must not become the response body.
+        IOException ioFailure = new IOException("JPDFium merge failed");
+        Supplier<Object> work =
+                () -> {
+                    throw new RuntimeException(ioFailure);
+                };
+
+        RuntimeException thrown =
+                assertThrows(
+                        RuntimeException.class,
+                        () -> jobExecutorService.runJobGeneric(false, work));
+
+        assertSame(ioFailure, thrown.getCause());
+    }
+
+    @Test
+    void shouldUnwrapDeeplyWrappedTypedExceptionToDirectCause() {
+        // Given: typed exceptions wrapped more than one layer deep must still reach the global
+        // handler's direct-cause ladder as the direct cause.
+        var corrupted =
+                ExceptionUtils.createPdfCorruptedException(
+                        "during merge", new IOException("broken"));
+        Supplier<Object> work =
+                () -> {
+                    throw new RuntimeException(new RuntimeException(corrupted));
+                };
+
+        RuntimeException thrown =
+                assertThrows(
+                        RuntimeException.class,
+                        () -> jobExecutorService.runJobGeneric(false, work));
+
+        assertSame(corrupted, thrown.getCause());
+    }
+
+    @Test
+    void shouldRethrowIllegalArgumentFromChainAsItself() {
+        IllegalArgumentException badArg = new IllegalArgumentException("bad page range");
+        Supplier<Object> work =
+                () -> {
+                    throw new RuntimeException(badArg);
+                };
+
+        IllegalArgumentException thrown =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> jobExecutorService.runJobGeneric(false, work));
+
+        assertSame(badArg, thrown);
+    }
+
+    @Test
+    void userVisibleJobErrorStripsWrapperClassName() {
+        assertEquals(
+                "Office document input is empty or null",
+                JobExecutorService.userVisibleJobError(
+                        new RuntimeException(
+                                new IOException("Office document input is empty or null"))));
+        assertEquals(
+                "Test error",
+                JobExecutorService.userVisibleJobError(new RuntimeException("Test error")));
+        assertEquals(
+                "bad page range",
+                JobExecutorService.userVisibleJobError(
+                        new RuntimeException(new IllegalArgumentException("bad page range"))));
     }
 
     @ParameterizedTest

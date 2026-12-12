@@ -51,6 +51,9 @@ public class ConvertOfficeController {
     private final OfficeToPdfService officeToPdfService;
 
     public File convertToPdf(MultipartFile inputFile) throws IOException {
+        if (inputFile == null || inputFile.isEmpty()) {
+            throw ExceptionUtils.createFileNullOrEmptyException();
+        }
         // Check for valid file extension and sanitize filename
         String originalFilename = Filenames.toSimpleFileName(inputFile.getOriginalFilename());
         if (originalFilename == null || originalFilename.isBlank()) {

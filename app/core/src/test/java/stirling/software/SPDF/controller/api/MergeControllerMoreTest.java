@@ -1,6 +1,7 @@
 package stirling.software.SPDF.controller.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import java.awt.Color;
@@ -40,6 +41,7 @@ import stirling.software.SPDF.model.api.general.MergePdfsRequest;
 import stirling.software.common.model.ApplicationProperties;
 import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.service.PdfMetadataService;
+import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.TempFileManager;
 import stirling.software.common.util.TempFileRegistry;
 
@@ -178,24 +180,29 @@ class MergeControllerMoreTest {
         }
 
         @Test
-        @DisplayName("null fileInput is treated as an empty set and still returns OK")
-        void nullFileInput() throws Exception {
+        @DisplayName("null fileInput is a typed validation error")
+        void nullFileInput() {
             MergePdfsRequest req = new MergePdfsRequest();
             req.setFileInput(null);
             req.setSortType("orderProvided");
             req.setRemoveCertSign(false);
-            ResponseEntity<Resource> response = mergeController.mergePdfs(req, null);
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(response.getBody()).isNotNull();
+            assertThatThrownBy(() -> mergeController.mergePdfs(req, null))
+                    .isInstanceOf(ExceptionUtils.FileValidationException.class);
         }
 
         @Test
-        @DisplayName("empty file array returns an empty (zero-byte) body")
-        void emptyFileArray() throws Exception {
-            ResponseEntity<Resource> response =
-                    mergeController.mergePdfs(
-                            request(new MockMultipartFile[0], "orderProvided", false, false), null);
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        @DisplayName("empty file array is a typed validation error")
+        void emptyFileArray() {
+            assertThatThrownBy(
+                            () ->
+                                    mergeController.mergePdfs(
+                                            request(
+                                                    new MockMultipartFile[0],
+                                                    "orderProvided",
+                                                    false,
+                                                    false),
+                                            null))
+                    .isInstanceOf(ExceptionUtils.FileValidationException.class);
         }
     }
 
@@ -339,13 +346,10 @@ class MergeControllerMoreTest {
     @DisplayName("Corrupted input handling")
     class CorruptedInput {
 
-        // Drives the PDF pre-validate loop and the merge error path. JPDFium may either reject the
-        // garbage payload (throw) or salvage a degenerate document; both outcomes are acceptable,
-        // so
-        // we only assert the code path runs and any thrown error is an Exception (logged +
-        // rethrown).
+        // The pre-validate loop flags unreadable inputs; they must surface as the typed
+        // PdfCorruptedException (HTTP 400 via the global handler), not a generic merge failure.
         @Test
-        @DisplayName("a non-PDF payload exercises the pre-validate and merge error branch")
+        @DisplayName("a non-PDF payload is rejected as a corrupted PDF")
         void corruptedPayloadHandled() throws Exception {
             MockMultipartFile good = pdf("good.pdf", 1);
             MockMultipartFile bad =
@@ -356,28 +360,20 @@ class MergeControllerMoreTest {
                             "this is not a pdf at all".getBytes());
             MergePdfsRequest req =
                     request(new MockMultipartFile[] {good, bad}, "orderProvided", false, false);
-            try {
-                ResponseEntity<Resource> response = mergeController.mergePdfs(req, null);
-                assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            } catch (Exception expected) {
-                assertThat(expected).isInstanceOf(Exception.class);
-            }
+            assertThatThrownBy(() -> mergeController.mergePdfs(req, null))
+                    .isInstanceOf(ExceptionUtils.PdfCorruptedException.class);
         }
 
         @Test
-        @DisplayName("an entirely empty payload still runs through the merge pipeline")
-        void emptyPayloadHandled() throws Exception {
+        @DisplayName("an entirely empty payload is rejected as a corrupted PDF")
+        void emptyPayloadHandled() {
             MockMultipartFile empty =
                     new MockMultipartFile(
                             "fileInput", "empty.pdf", MediaType.APPLICATION_PDF_VALUE, new byte[0]);
             MergePdfsRequest req =
                     request(new MockMultipartFile[] {empty}, "orderProvided", false, false);
-            try {
-                ResponseEntity<Resource> response = mergeController.mergePdfs(req, null);
-                assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            } catch (Exception expected) {
-                assertThat(expected).isInstanceOf(Exception.class);
-            }
+            assertThatThrownBy(() -> mergeController.mergePdfs(req, null))
+                    .isInstanceOf(ExceptionUtils.PdfCorruptedException.class);
         }
     }
 
