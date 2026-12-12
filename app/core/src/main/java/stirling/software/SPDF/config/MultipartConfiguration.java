@@ -1,9 +1,11 @@
 package stirling.software.SPDF.config;
 
 import org.springframework.boot.servlet.MultipartConfigFactory;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.core.Ordered;
 import org.springframework.util.unit.DataSize;
 
 import jakarta.servlet.MultipartConfigElement;
@@ -11,6 +13,9 @@ import jakarta.servlet.MultipartConfigElement;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.SPDF.controller.web.UploadLimitService;
+import stirling.software.SPDF.exception.GlobalExceptionHandler;
+
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Configuration for Spring multipart file upload settings. Synchronizes multipart limits with
@@ -78,5 +83,21 @@ public class MultipartConfiguration {
         factory.setMaxRequestSize(DataSize.ofBytes(uploadLimitBytes));
 
         return factory.createMultipartConfig();
+    }
+
+    /**
+     * Registers the filter that turns container multipart size-limit failures (raised by {@code
+     * DispatcherServlet.checkMultipart}, before exception resolvers run) into the intended 413
+     * ProblemDetail. Ordered last so security filters still run first; every filter still wraps the
+     * dispatcher servlet, so the catch applies regardless of other filters.
+     */
+    @Bean
+    public FilterRegistrationBean<MultipartUploadSizeFilter> multipartUploadSizeFilter(
+            GlobalExceptionHandler exceptionHandler, ObjectMapper objectMapper) {
+        FilterRegistrationBean<MultipartUploadSizeFilter> registration =
+                new FilterRegistrationBean<>(
+                        new MultipartUploadSizeFilter(exceptionHandler, objectMapper));
+        registration.setOrder(Ordered.LOWEST_PRECEDENCE);
+        return registration;
     }
 }

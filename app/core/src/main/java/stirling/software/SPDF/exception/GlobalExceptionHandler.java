@@ -21,6 +21,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -765,17 +766,28 @@ public class GlobalExceptionHandler {
         log.warn("File upload size exceeded at {}", request.getRequestURI());
 
         long maxSize = ex.getMaxUploadSize();
-        String message =
-                maxSize > 0
-                        ? getLocalizedMessage(
-                                "error.fileTooLarge.detail",
-                                String.format(
-                                        "File size exceeds maximum allowed limit of %d MB",
-                                        maxSize / (1024 * 1024)),
-                                maxSize / (1024 * 1024))
-                        : getLocalizedMessage(
-                                "error.fileTooLarge.detailUnknown",
-                                "File size exceeds maximum allowed limit");
+        String message;
+        if (maxSize >= 1024 * 1024) {
+            message =
+                    getLocalizedMessage(
+                            "error.fileTooLarge.detail",
+                            String.format(
+                                    "File size exceeds maximum allowed limit of %d MB",
+                                    maxSize / (1024 * 1024)),
+                            maxSize / (1024 * 1024));
+        } else if (maxSize > 0) {
+            message =
+                    getLocalizedMessage(
+                            "error.fileTooLarge.detailBytes",
+                            String.format(
+                                    "File size exceeds maximum allowed limit of %d bytes", maxSize),
+                            maxSize);
+        } else {
+            message =
+                    getLocalizedMessage(
+                            "error.fileTooLarge.detailUnknown",
+                            "File size exceeds maximum allowed limit");
+        }
 
         String title =
                 getLocalizedMessage("error.fileTooLarge.title", ErrorTitles.FILE_TOO_LARGE_DEFAULT);
@@ -802,6 +814,103 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
                 .contentType(PROBLEM_JSON)
                 .body(problemDetail);
+    }
+
+    /**
+     * Whether the causal chain of {@code throwable} reports an upload exceeding a configured size
+     * limit. The servlet container (Jetty) enforces {@code max-file-size} during multipart parsing
+     * and surfaces it as Spring's {@link MultipartException} wrapping a container exception ("max
+     * file size exceeded: <limit>"), never as {@link MaxUploadSizeExceededException}; other
+     * containers may produce that type directly.
+     */
+    public static boolean isUploadSizeLimit(Throwable throwable) {
+        return uploadSizeLimitBytes(throwable) != null;
+    }
+
+    /**
+     * The configured upload limit in bytes reported by the causal chain, or {@code null} when the
+     * chain is not an upload-size failure. Returns {@code -1} when the limit is unknown.
+     */
+    public static Long uploadSizeLimitBytes(Throwable throwable) {
+        java.util.Set<Throwable> seen =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = throwable;
+                current != null && seen.add(current);
+                current = current.getCause()) {
+            if (current instanceof MaxUploadSizeExceededException maxUpload) {
+                return maxUpload.getMaxUploadSize();
+            }
+            String message = current.getMessage();
+            if (message == null) {
+                continue;
+            }
+            String lower = message.toLowerCase(java.util.Locale.ROOT);
+            boolean sizeExceeded =
+                    lower.contains("max file size exceeded")
+                            || lower.contains("max length exceeded")
+                            || lower.contains("file size limit exceeded")
+                            || lower.contains("size limit exceeded");
+            if (sizeExceeded) {
+                return parseTrailingLimit(message);
+            }
+        }
+        return null;
+    }
+
+    private static long parseTrailingLimit(String message) {
+        String trimmed = message.strip();
+        int colon = trimmed.lastIndexOf(':');
+        String tail = colon >= 0 ? trimmed.substring(colon + 1) : trimmed;
+        tail = tail.strip().replaceAll("[^0-9].*$", "").strip();
+        try {
+            return tail.isEmpty() ? -1L : Long.parseLong(tail);
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /**
+     * Handle multipart parsing failures that reach the dispatcher (e.g. part content read lazily
+     * inside a job). Size-limit failures get the intended 413 ProblemDetail instead of Boot's
+     * default 400; other malformed multipart bodies get a typed 400. Failures thrown from {@code
+     * DispatcherServlet.checkMultipart} never reach this handler (they are raised before the
+     * handler-exception resolvers run) and are handled by the multipart upload-size filter.
+     */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ProblemDetail> handleMultipartException(
+            MultipartException ex, HttpServletRequest request) {
+        Long limit = uploadSizeLimitBytes(ex);
+        if (limit != null) {
+            log.warn(
+                    "Upload size limit exceeded at {} (limit={} bytes)",
+                    request.getRequestURI(),
+                    limit);
+            return handleMaxUploadSize(new MaxUploadSizeExceededException(limit, ex), request);
+        }
+        log.warn("Malformed multipart request at {}: {}", request.getRequestURI(), ex.getMessage());
+        String title =
+                getLocalizedMessage(
+                        "error.invalidArgument.title", ErrorTitles.INVALID_ARGUMENT_DEFAULT);
+        ProblemDetail problemDetail =
+                createBaseProblemDetail(
+                        HttpStatus.BAD_REQUEST,
+                        getLocalizedMessage(
+                                "error.multipartMalformed.detail",
+                                "The multipart request could not be read. Send the request as"
+                                        + " multipart/form-data with the required file parts."),
+                        request);
+        problemDetail.setType(URI.create(ErrorTypes.INVALID_ARGUMENT));
+        problemDetail.setTitle(title);
+        problemDetail.setProperty("title", title);
+        addStandardHints(
+                problemDetail,
+                "error.multipartMalformed.hints",
+                List.of(
+                        "Send the request with Content-Type multipart/form-data.",
+                        "Include the required file parts with valid multipart boundaries."));
+        problemDetail.setProperty(
+                "actionRequired", "Resend the request as a well-formed multipart/form-data body.");
+        return ResponseEntity.badRequest().contentType(PROBLEM_JSON).body(problemDetail);
     }
 
     /**

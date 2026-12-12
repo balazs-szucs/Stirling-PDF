@@ -209,6 +209,65 @@ class GlobalExceptionHandlerTest {
         assertNull(resp.getBody().getProperties().get("maxSizeBytes"));
     }
 
+    @Test
+    void handleMaxUploadSize_subMegabyteLimit_reportsBytesNotZeroMb() {
+        MaxUploadSizeExceededException ex = new MaxUploadSizeExceededException(1024);
+        ResponseEntity<ProblemDetail> resp = handler.handleMaxUploadSize(ex, request);
+        assertEquals(HttpStatus.CONTENT_TOO_LARGE, resp.getStatusCode());
+        assertTrue(
+                resp.getBody().getDetail().contains("1024 bytes"),
+                "detail should name the byte limit, was: " + resp.getBody().getDetail());
+        assertEquals(1024L, resp.getBody().getProperties().get("maxSizeBytes"));
+    }
+
+    // ---- MultipartException (container size-limit failures) ----
+
+    @Test
+    void handleMultipart_jettySizeLimit_returns413WithLimit() {
+        var ex =
+                new org.springframework.web.multipart.MultipartException(
+                        "Failed to parse multipart servlet request",
+                        new IllegalStateException("max file size exceeded: 1024"));
+        ResponseEntity<ProblemDetail> resp = handler.handleMultipartException(ex, request);
+        assertEquals(HttpStatus.CONTENT_TOO_LARGE, resp.getStatusCode());
+        assertEquals(1024L, resp.getBody().getProperties().get("maxSizeBytes"));
+    }
+
+    @Test
+    void handleMultipart_wrappedMaxUploadSize_returns413WithLimit() {
+        var ex =
+                new org.springframework.web.multipart.MultipartException(
+                        "Failed to parse multipart servlet request",
+                        new MaxUploadSizeExceededException(2097152));
+        ResponseEntity<ProblemDetail> resp = handler.handleMultipartException(ex, request);
+        assertEquals(HttpStatus.CONTENT_TOO_LARGE, resp.getStatusCode());
+        assertEquals(2097152L, resp.getBody().getProperties().get("maxSizeBytes"));
+    }
+
+    @Test
+    void handleMultipart_malformed_returns400() {
+        var ex =
+                new org.springframework.web.multipart.MultipartException(
+                        "Failed to parse multipart servlet request",
+                        new IOException("unexpected end of multipart stream"));
+        ResponseEntity<ProblemDetail> resp = handler.handleMultipartException(ex, request);
+        assertEquals(HttpStatus.BAD_REQUEST, resp.getStatusCode());
+    }
+
+    @Test
+    void uploadSizeLimitBytes_detectsOnlySizeFailures() {
+        assertEquals(
+                2048L,
+                GlobalExceptionHandler.uploadSizeLimitBytes(
+                        new IllegalStateException("max length exceeded: 2048")));
+        assertNull(
+                GlobalExceptionHandler.uploadSizeLimitBytes(
+                        new IllegalStateException("some other failure")));
+        assertFalse(
+                GlobalExceptionHandler.isUploadSizeLimit(
+                        new org.springframework.web.multipart.MultipartException("bad")));
+    }
+
     // ---- HttpRequestMethodNotSupportedException ----
 
     @Test
