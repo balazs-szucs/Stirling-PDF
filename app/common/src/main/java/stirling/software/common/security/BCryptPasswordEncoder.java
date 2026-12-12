@@ -38,7 +38,12 @@ public class BCryptPasswordEncoder implements PasswordEncoder {
         if (rawPassword.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
             throw new IllegalArgumentException("password cannot be more than 72 bytes");
         }
-        return BcryptUtil.bcryptHash(rawPassword.toString(), strength);
+        char[] chars = rawPassword.toString().toCharArray();
+        try {
+            return BcryptUtil.bcryptHash(chars, strength);
+        } finally {
+            java.util.Arrays.fill(chars, '\0');
+        }
     }
 
     @Override

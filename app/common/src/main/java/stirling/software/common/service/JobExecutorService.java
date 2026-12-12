@@ -207,7 +207,13 @@ public class JobExecutorService {
             try {
                 executor.execute(
                         () -> {
+                            java.util.concurrent.Semaphore permits = jobQueue.jobPermits();
+                            boolean acquired = false;
                             try {
+                                if (permits != null) {
+                                    permits.acquire();
+                                    acquired = true;
+                                }
                                 log.debug(
                                         "Running async job {} with timeout {} ms",
                                         capturedJobId,
@@ -220,11 +226,18 @@ public class JobExecutorService {
                             } catch (TimeoutException te) {
                                 log.error("Job {} timed out after {} ms", jobId, timeoutToUse);
                                 taskManager.setError(jobId, "Job timed out");
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                taskManager.setError(
+                                        jobId, "Job interrupted while waiting for a slot");
                             } catch (Exception e) {
                                 log.error("Error executing job {}: {}", jobId, e.getMessage(), e);
                                 taskManager.setError(jobId, e.getMessage());
                             } finally {
                                 stirling.software.common.util.JobContext.clear();
+                                if (acquired) {
+                                    permits.release();
+                                }
                             }
                         });
             } catch (RejectedExecutionException e) {

@@ -378,7 +378,13 @@ public class OpenSaml5AuthenticationProvider implements AuthenticationProvider {
                     }
                 });
         Collection<StatementValidator> statements = new ArrayList<>();
-        return new SAML20AssertionValidator(conditions, subjects, statements, null, null, null) {
+        return new SAML20AssertionValidator(
+                conditions,
+                subjects,
+                statements,
+                (org.opensaml.saml.saml2.assertion.AssertionValidator) null,
+                null,
+                null) {
             @Override
             protected ValidationResult validateSignature(
                     Assertion token, ValidationContext context) {

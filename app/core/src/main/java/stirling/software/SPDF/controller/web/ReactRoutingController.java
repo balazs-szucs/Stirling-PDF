@@ -64,6 +64,7 @@ public class ReactRoutingController {
     private static final Set<String> NON_SPA_FIRST_SEGMENTS =
             Set.of(
                     "api",
+                    "v1",
                     "static",
                     "pipeline",
                     "pdfjs",
@@ -429,7 +430,7 @@ public class ReactRoutingController {
     // (robots.txt, favicon.ico, manifest*.json) are already refused by [^./]
     @GET
     @jakarta.ws.rs.Path(
-            "/{path:(?!api|static|pipeline|pdfjs|pdfium|vendor|fonts|images|css|js|assets|locales|modern-logo|Login|og_images|samples)[^./]+}")
+            "/{path:(?!api|v1|static|pipeline|pdfjs|pdfium|vendor|fonts|images|css|js|assets|locales|modern-logo|Login|og_images|samples)[^./]+}")
     public ResponseEntity<String> forwardRootPaths(
             @Context HttpServletRequest request, @RestPath String path) throws IOException {
         return servePrerenderedOrIndex(request, path);
@@ -437,7 +438,7 @@ public class ReactRoutingController {
 
     @GET
     @jakarta.ws.rs.Path(
-            "/{path:(?!api|static|pipeline|pdfjs|pdfium|vendor|fonts|images|css|js|assets|locales|modern-logo|Login|og_images|samples)[^./]*}/{subpath:[^./]+}")
+            "/{path:(?!api|v1|static|pipeline|pdfjs|pdfium|vendor|fonts|images|css|js|assets|locales|modern-logo|Login|og_images|samples)[^./]*}/{subpath:[^./]+}")
     public ResponseEntity<String> forwardNestedPaths(
             @Context HttpServletRequest request, @RestPath String path, @RestPath String subpath)
             throws IOException {

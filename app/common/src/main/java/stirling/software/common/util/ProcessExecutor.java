@@ -34,7 +34,45 @@ public class ProcessExecutor {
     private static final Pattern CONTROL_CHARACTERS = Pattern.compile("[\\p{Cntrl}&&[^\\t]]");
 
     private static final Map<Processes, ProcessExecutor> instances = new ConcurrentHashMap<>();
-    private static ApplicationProperties applicationProperties = new ApplicationProperties();
+    private static volatile ApplicationProperties applicationPropertiesCache;
+
+    /**
+     * Settings come from the CDI producer when a container is running. The previous static {@code
+     * new ApplicationProperties()} was never wired to settings.yml, so every configured limit was
+     * silently ignored in favour of hardcoded fallbacks.
+     */
+    private static ApplicationProperties applicationProperties() {
+        ApplicationProperties cached = applicationPropertiesCache;
+        if (cached == null) {
+            synchronized (ProcessExecutor.class) {
+                cached = applicationPropertiesCache;
+                if (cached == null) {
+                    cached = resolveApplicationProperties();
+                    applicationPropertiesCache = cached;
+                }
+            }
+        }
+        return cached;
+    }
+
+    private static ApplicationProperties resolveApplicationProperties() {
+        try {
+            ApplicationProperties fromCdi =
+                    jakarta.enterprise
+                            .inject
+                            .spi
+                            .CDI
+                            .current()
+                            .select(ApplicationProperties.class)
+                            .get();
+            if (fromCdi != null) {
+                return fromCdi;
+            }
+        } catch (RuntimeException e) {
+            // No CDI container (plain unit tests): fall back to defaults.
+        }
+        return new ApplicationProperties();
+    }
 
     private final Semaphore semaphore;
     private final boolean liveUpdates;
@@ -57,41 +95,35 @@ public class ProcessExecutor {
         return instances.computeIfAbsent(
                 processType,
                 key -> {
+                    ApplicationProperties props = applicationProperties();
                     int semaphoreLimit =
                             switch (key) {
                                 case PYTHON_OPENCV ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getPythonOpenCvSessionLimit();
                                 case INSTALL_APP ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getInstallAppSessionLimit();
                                 case TESSERACT ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getTesseractSessionLimit();
                                 case QPDF ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getQpdfSessionLimit();
                                 case GHOSTSCRIPT ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getGhostscriptSessionLimit();
                                 case OCR_MY_PDF ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getOcrMyPdfSessionLimit();
                                 case FFMPEG ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getSessionLimit()
                                                 .getFfmpegSessionLimit();
                             };
@@ -99,38 +131,31 @@ public class ProcessExecutor {
                     long timeoutMinutes =
                             switch (key) {
                                 case PYTHON_OPENCV ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getPythonOpenCvTimeoutMinutes();
                                 case INSTALL_APP ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getInstallAppTimeoutMinutes();
                                 case TESSERACT ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getTesseractTimeoutMinutes();
                                 case QPDF ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getQpdfTimeoutMinutes();
                                 case GHOSTSCRIPT ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getGhostscriptTimeoutMinutes();
                                 case OCR_MY_PDF ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getOcrMyPdfTimeoutMinutes();
                                 case FFMPEG ->
-                                        applicationProperties
-                                                .getProcessExecutor()
+                                        props.getProcessExecutor()
                                                 .getTimeoutMinutes()
                                                 .getFfmpegTimeoutMinutes();
                             };

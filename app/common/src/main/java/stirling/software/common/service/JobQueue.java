@@ -182,6 +182,15 @@ public class JobQueue {
     }
 
     /**
+     * The shared concurrency permits for queued job work (one per core by default), or {@code null}
+     * before {@link #start()}. Direct async jobs in {@code JobExecutorService} acquire from the
+     * same semaphore so total concurrent PDF work stays bounded on both paths.
+     */
+    public java.util.concurrent.Semaphore jobPermits() {
+        return concurrencyLimit;
+    }
+
+    /**
      * Queues a job for execution when resources permit.
      *
      * @param jobId The job ID

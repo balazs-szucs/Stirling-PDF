@@ -52,6 +52,9 @@ public class SPDFApplication {
     }
 
     public static void main(String[] args) {
+        // OpenSAML 5.3/shib-support 9.3: strip whitespace before commons-codec 1.23 strict Base64
+        // decoding of chunked KeyInfo certs (read once when Base64Support loads; must precede it).
+        System.setProperty("net.shibboleth.shared.codec.base64.sanitizeWhitespace", "true");
         JpdfiumNativePreloader.preloadBundledNatives();
         // settings.yml must exist before Quarkus reads it as a config source
         try {

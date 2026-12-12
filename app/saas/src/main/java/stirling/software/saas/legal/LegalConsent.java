@@ -29,7 +29,7 @@ import lombok.Setter;
 @Entity
 @Table(name = "legal_consent")
 @Cacheable
-@Cache(usage = CacheConcurrencyStrategy.READ_WRITE, region = "saas-legal-consents")
+@Cache(usage = CacheConcurrencyStrategy.READ_ONLY, region = "saas-legal-consents")
 @NoArgsConstructor
 @Getter
 @Setter

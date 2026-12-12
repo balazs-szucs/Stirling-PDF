@@ -2,8 +2,7 @@ package stirling.software.SPDF.controller.api.misc;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -14,12 +13,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 
-import org.apache.commons.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -58,7 +57,6 @@ import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.GeneralUtils;
 import stirling.software.common.util.RegexPatternUtils;
-import stirling.software.common.util.TempFile;
 import stirling.software.common.util.TempFileManager;
 import stirling.software.common.util.WebResponseUtils;
 import stirling.software.common.web.MediaType;
@@ -279,6 +277,8 @@ public class StampController {
         return stampType;
     }
 
+    private static final Map<String, byte[]> FONT_CACHE = new ConcurrentHashMap<>();
+
     private PDFont loadStampFont(PDDocument document, String alphabet) throws IOException {
         String resourceDir =
                 switch (alphabet) {
@@ -289,16 +289,20 @@ public class StampController {
                     case "thai" -> "static/fonts/NotoSansThai-Regular.ttf";
                     default -> "static/fonts/NotoSans-Regular.ttf";
                 };
-        ClassPathResource classPathResource = new ClassPathResource(resourceDir);
-        String fileExtension = resourceDir.substring(resourceDir.lastIndexOf('.'));
-        try (TempFile tempFileWrapper = new TempFile(tempFileManager, fileExtension)) {
-            File tempFile = tempFileWrapper.getFile();
-            try (InputStream is = classPathResource.getInputStream();
-                    FileOutputStream os = new FileOutputStream(tempFile)) {
-                IOUtils.copy(is, os);
-            }
-            return PDType0Font.load(document, tempFile);
-        }
+        // Faces are immutable classpath resources: cache the bytes (bounded by the six alphabets
+        // above) instead of copying multi-MB CJK faces to a temp file on every stamp request.
+        // The parsed font stays per-document; only the raw bytes are shared.
+        byte[] fontBytes =
+                FONT_CACHE.computeIfAbsent(
+                        resourceDir,
+                        dir -> {
+                            try (InputStream is = new ClassPathResource(dir).getInputStream()) {
+                                return is.readAllBytes();
+                            } catch (IOException e) {
+                                throw new java.io.UncheckedIOException(e);
+                            }
+                        });
+        return PDType0Font.load(document, new ByteArrayInputStream(fontBytes));
     }
 
     private void addTextStamp(

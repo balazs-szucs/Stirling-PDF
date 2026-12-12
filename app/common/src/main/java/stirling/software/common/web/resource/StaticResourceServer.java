@@ -246,7 +246,7 @@ public final class StaticResourceServer {
     }
 
     private static void copy(InputStream in, OutputStream out, long count) throws IOException {
-        byte[] buffer = new byte[16384];
+        byte[] buffer = new byte[(int) Math.min(262144, count)];
         long left = count;
         while (left > 0) {
             int n = in.read(buffer, 0, (int) Math.min(buffer.length, left));

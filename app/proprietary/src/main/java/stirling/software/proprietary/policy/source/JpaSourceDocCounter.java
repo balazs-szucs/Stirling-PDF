@@ -125,7 +125,10 @@ public class JpaSourceDocCounter implements SourceDocCounter {
      * nothing reported is lost. Daily is ample - the read queries already ignore older buckets, so
      * this is purely storage hygiene.
      */
-    @Scheduled(every = "24h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(
+            every = "24h",
+            delayed = "10m",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void pruneOldBuckets() {
         countRepository.deleteOlderThan(SourceDocWindows.firstDayHour(currentHour()));
     }

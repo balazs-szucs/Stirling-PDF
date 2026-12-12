@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.Inflater;
 import java.util.zip.InflaterOutputStream;
 
@@ -186,6 +187,49 @@ public final class OpenSamlSupport {
         }
     }
 
+    // Trust engines are stateless after construction and the IdP credential set is fixed per
+    // registration, so build once per (entity, cert-set) instead of per assertion.
+    private static final Map<String, ExplicitKeySignatureTrustEngine> TRUST_ENGINES =
+            new ConcurrentHashMap<>();
+
+    private static ExplicitKeySignatureTrustEngine trustEngine(
+            String assertingPartyEntityId, Collection<Saml2X509Credential> keys) {
+        String cacheKey = assertingPartyEntityId + "|" + certFingerprints(keys);
+        return TRUST_ENGINES.computeIfAbsent(
+                cacheKey,
+                k -> {
+                    Set<Credential> credentials = new HashSet<>();
+                    for (Saml2X509Credential key : keys) {
+                        BasicX509Credential credential =
+                                new BasicX509Credential(key.getCertificate());
+                        credential.setUsageType(UsageType.SIGNING);
+                        credential.setEntityId(assertingPartyEntityId);
+                        credentials.add(credential);
+                    }
+                    return new ExplicitKeySignatureTrustEngine(
+                            new CollectionCredentialResolver(credentials),
+                            DefaultSecurityConfigurationBootstrap
+                                    .buildBasicInlineKeyInfoCredentialResolver());
+                });
+    }
+
+    private static String certFingerprints(Collection<Saml2X509Credential> keys) {
+        StringBuilder sb = new StringBuilder();
+        for (Saml2X509Credential key : keys) {
+            try {
+                sb.append(
+                                java.util.HexFormat.of()
+                                        .formatHex(
+                                                java.security.MessageDigest.getInstance("SHA-256")
+                                                        .digest(key.getCertificate().getEncoded())))
+                        .append(',');
+            } catch (Exception e) {
+                sb.append(key.getCertificate().getSubjectX500Principal()).append(',');
+            }
+        }
+        return sb.toString();
+    }
+
     /** Spring's verification: profile check, then the IdP keys bound to the object's issuer. */
     public static List<Saml2Error> verify(
             String id,
@@ -202,18 +246,7 @@ public final class OpenSamlSupport {
                             "Invalid signature for object [" + id + "]: "));
             return errors;
         }
-        Set<Credential> credentials = new HashSet<>();
-        for (Saml2X509Credential key : keys) {
-            BasicX509Credential credential = new BasicX509Credential(key.getCertificate());
-            credential.setUsageType(UsageType.SIGNING);
-            credential.setEntityId(assertingPartyEntityId);
-            credentials.add(credential);
-        }
-        ExplicitKeySignatureTrustEngine engine =
-                new ExplicitKeySignatureTrustEngine(
-                        new CollectionCredentialResolver(credentials),
-                        DefaultSecurityConfigurationBootstrap
-                                .buildBasicInlineKeyInfoCredentialResolver());
+        ExplicitKeySignatureTrustEngine engine = trustEngine(assertingPartyEntityId, keys);
         CriteriaSet criteria =
                 new CriteriaSet(
                         new EvaluableEntityIDCredentialCriterion(

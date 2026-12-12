@@ -90,6 +90,9 @@ public class DatabaseConfigSource implements ConfigSourceFactory {
             String poolPrefix = "quarkus.datasource.\"" + unit + "\".jdbc.";
             props.put(poolPrefix + "max-size", H2.equals(unit) ? "10" : "20");
             props.put(poolPrefix + "min-size", "2");
+            props.put(poolPrefix + "acquisition-timeout", "PT30S");
+            props.put(poolPrefix + "leak-detection-interval", "PT300S");
+            props.put(poolPrefix + "multiple-acquisition", "warn");
         }
         // Caffeine 2LC regions are process-local: off in cluster mode or when ruled out.
         if (bool(context, "cluster.enabled")
@@ -133,6 +136,12 @@ public class DatabaseConfigSource implements ConfigSourceFactory {
         props.put(
                 p + "background-validation-interval",
                 millis(valueOr(context, h + "keepalive-time", "300000")));
+        // Quarkus' Agroal default acquisition timeout is 5s; Hikari's was 30s. Restore that.
+        props.put(
+                p + "acquisition-timeout",
+                millis(valueOr(context, h + "connection-timeout", "30000")));
+        props.put(p + "leak-detection-interval", "PT300S");
+        props.put(p + "multiple-acquisition", "warn");
         // Explicitly blank disables the init SQL, as Spring's ${key:default} did
         String initSql = value(context, h + "connection-init-sql");
         if (initSql == null) {

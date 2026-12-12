@@ -60,7 +60,7 @@ public class ResourceMessageBodyWriter implements MessageBodyWriter<Resource> {
             try (InputStream in = region.resource().getInputStream()) {
                 in.skipNBytes(region.start());
                 long remaining = region.length();
-                byte[] buffer = new byte[8192];
+                byte[] buffer = new byte[(int) Math.min(262144, remaining)];
                 while (remaining > 0) {
                     int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
                     if (read < 0) {

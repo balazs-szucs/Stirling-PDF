@@ -349,7 +349,13 @@ public class CustomPDFDocumentFactory {
 
     public PDDocument createNewDocumentBasedOnOldDocument(PDDocument oldDocument)
             throws IOException {
-        PDDocument document = createNewDocument();
+        // Outputs are append/write-once builders (crop, flatten, poster, ...): mixed scratch caps
+        // heap per <MASKED_USER_ID_001>eam instead of duplicating the whole source in memory, which
+        // defeated the
+        // load path's file-backed spill for large inputs.
+        PDDocument document =
+                new PDDocument(
+                        scratchCache(MemoryUsageSetting.setupMixed(MIXED_MODE_MEMORY_LIMIT)));
         try {
             pdfMetadataService.setMetadataToPdf(
                     document, pdfMetadataService.extractMetadataFromPdf(oldDocument), true);

@@ -55,6 +55,9 @@ public class ToolIORegistry implements ToolMetadataService, ToolIOSource {
     }
 
     void onStart(@Observes StartupEvent startupEvent) {
+        // Pay the ImageIO ServiceLoader scan at boot instead of on the first image endpoint or
+        // OpenAPI build that touches the registry.
+        javax.imageio.ImageIO.getReaderFileSuffixes();
         discoverToolIO(endpointRegistry.getEndpoints());
     }
 

@@ -109,17 +109,23 @@ public class TempFileManager {
      * @return true if the file was deleted successfully, false otherwise
      */
     public boolean deleteTempFile(File file) {
-        if (file != null && file.exists()) {
-            boolean deleted = file.delete();
-            if (deleted) {
-                registry.unregister(file);
-                log.debug("Deleted temp file: {}", file.getAbsolutePath());
-            } else {
-                log.warn("Failed to delete temp file: {}", file.getAbsolutePath());
-            }
-            return deleted;
+        if (file == null) {
+            return false;
         }
-        return false;
+        if (!file.exists()) {
+            // Already deleted elsewhere (e.g. DeletingRandomAccessFile on document close):
+            // unregister so the registry does not retry and retain the entry forever.
+            registry.unregister(file);
+            return false;
+        }
+        boolean deleted = file.delete();
+        if (deleted) {
+            registry.unregister(file);
+            log.debug("Deleted temp file: {}", file.getAbsolutePath());
+        } else {
+            log.warn("Failed to delete temp file: {}", file.getAbsolutePath());
+        }
+        return deleted;
     }
 
     /**
@@ -136,6 +142,8 @@ public class TempFileManager {
                     registry.unregister(path);
                     log.debug("Deleted temp file: {}", path.toString());
                 } else {
+                    // Already gone: unregister so the entry is not retried and retained forever.
+                    registry.unregister(path);
                     log.debug("Temp file already deleted or does not exist: {}", path.toString());
                 }
                 return deleted;

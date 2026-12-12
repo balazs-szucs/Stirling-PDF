@@ -3,6 +3,7 @@ package stirling.software.proprietary.mcp;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import io.micrometer.core.instrument.Counter;
@@ -32,6 +33,9 @@ import tools.jackson.databind.node.ObjectNode;
 @ApplicationScoped
 @ConditionalOnProperty(name = "mcp.enabled", havingValue = "true")
 public class McpCallObserver {
+
+    private final Map<String, Counter> counters = new ConcurrentHashMap<>();
+    private final Map<String, Timer> timers = new ConcurrentHashMap<>();
 
     static final String CALLS = "stirling.mcp.tool.calls";
     static final String DURATION = "stirling.mcp.tool.duration";
@@ -86,14 +90,17 @@ public class McpCallObserver {
         String operation = operation(arguments);
         MeterRegistry registry = Beans.getIfAvailable(meters);
         if (registry != null) {
-            Counter.builder(CALLS)
-                    .tag("tool", tool)
-                    .tag("outcome", outcome)
-                    .register(registry)
+            // register() per call re-resolves tags in the registry; cache per (tool, outcome).
+            counters.computeIfAbsent(
+                            tool + "|" + outcome,
+                            k ->
+                                    Counter.builder(CALLS)
+                                            .tag("tool", tool)
+                                            .tag("outcome", outcome)
+                                            .register(registry))
                     .increment();
-            Timer.builder(DURATION)
-                    .tag("tool", tool)
-                    .register(registry)
+            timers.computeIfAbsent(
+                            tool, k -> Timer.builder(DURATION).tag("tool", tool).register(registry))
                     .record(nanos, TimeUnit.NANOSECONDS);
         }
         AuditService auditService = Beans.getIfAvailable(audit);

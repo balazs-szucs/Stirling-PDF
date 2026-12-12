@@ -264,6 +264,111 @@ Idle RSS after GC: Quarkus 282–374 MB vs Spring 387–411 MB (noisy, treat
 as indicative). Login-on small-request advantage (Dec report, 2.2–3.5×)
 was not re-measured — this harness has no licence/API-key setup.
 
+
+## Round 3: fleet-40 + jar/perf experiments
+
+40 read-only research agents (JVM/GC, packaging, HTTP/REST, security,
+persistence, CDI/boot, PDF/native, deployment, modernization) plus local
+experiments. Implemented below; everything else is documented verdicts.
+
+**Jar size (uber-jar, compressed bytes)**
+
+| Variant | Size | Δ |
+|---|---|---|
+| Round-2 shaken + exclusions | 199,468,291 | — |
+| Round-3: drop BouncyCastle exclusions (shaker chain-analysis keeps reachable BC: 7,771→4,870 classes), exact-path sourcemap ignores, dependency-list off | 195,118,218 | −2.2% |
+
+Ignored-entries are **exact paths** (HashSet contains in the builder), not
+globs — `**.map` matched nothing. Four sourcemaps (swagger-ui bundle/preset/
+css + bootstrap css) excluded by exact path; jakarta/javamail `.map`
+resources untouched. Fonts stay in the jar (33 MB): they are
+classpath-loaded at runtime by PDFBox-facing code, not just served; moving
+them out is a product decision affecting the standalone jar.
+
+**Implemented from the fleet**
+
+- Security chain: `RequestMatcher` precompiled patterns + per-request path
+  cache + regex cache; CORS `Vary` fast path; remember-me rotation throttle
+  (60 s, stored-date based); ordered-chain dedupe of JWT/UserAuth (identity
+  exclusion via `FilterChainProxy.containedFilters()`).
+- Valkey rate-limit CAS retries bounded (`maxRetries=3`; filter fails open).
+- PDF: `CustomPDFDocumentFactory` output documents from
+  `createNewDocumentBasedOnOldDocument` now use mixed scratch (10 MB) instead
+  of unbounded memory-only — the load path's file spill is no longer negated
+  by a fully-heap output copy. `getBytes()` removed at ColorSpace
+  (`transferTo`).
+- Zip levels measured and applied at 10 binary-output sites (see round-2
+  section for the bench; excluded sites documented there).
+- `JobQueue` semaphore (round 2) plus the same permits acquired on the
+  direct async path in `JobExecutorService` (the queued path is unreachable
+  from endpoints today: `queueable=true` has zero callers).
+- ProcessExecutor bug fix: settings were read from a never-wired
+  `new ApplicationProperties()`, so every configured subprocess limit in
+  `settings.yml` was silently ignored (e.g. QPDF 2 effective vs 4 configured).
+  Now resolved from the CDI producer with a defaults fallback for tests.
+- OpenAPI serving: JSON requests terminate in `OpenApiJsonDefault` with
+  cached raw+gzip variants, strong ETag, 304 handling and 1 h public cache
+  (was: Vert.x re-gzipped 2.5 MB per hit, ~25–80 ms CPU). Group docs now
+  also answer without an explicit JSON `Accept` (SPA fallback no longer
+  claims `/v1/*`).
+- TempFile registry leaks: `deleteTempFile` unregisters when the file is
+  already gone (factory deletes via `DeletingRandomAccessFile` bypassed the
+  registry, leaking an entry per large load forever).
+- Stamp fonts: byte-cached faces, no per-request temp-file copy.
+- Agroal: acquisition-timeout restored to the Hikari-era 30 s in both
+  self-hosted and SaaS mappings (Quarkus default is 5 s), leak detection
+  300 s, multiple-acquisition warn.
+- OpenSAML 5.2.1 → 5.3.0 (shib-support 9.3.0): drop the commons-codec 1.22.1
+  pin (BOM 1.23.0 now resolves) with
+  `-Dnet.shibboleth.shared.codec.base64.sanitizeWhitespace=true` set in
+  `SPDFApplication.main` before OpenSAML loads. SAML trust engines cached
+  per (entity, cert-set) instead of rebuilt per assertion.
+  `SAML20AssertionValidator` call disambiguated for the new 5.3 constructor.
+- Jackson: `ToolUsageSignalService` migrated from v2 databind to
+  `tools.jackson` (the only true v2 consumer in own code; annotation-package
+  imports elsewhere are Jackson 3-compatible and untouched). BCrypt hash via
+  the non-deprecated `char[]` overload.
+- ImageIO registry warmed at startup (`ToolIORegistry`) instead of spiking
+  on the first image endpoint/OpenAPI build.
+- Scheduler: the four 24 h boot-time DB/file cleanups now start delayed 10 m
+  (the ≤1 s thundering herd remains for the cheap jobs).
+- `LegalConsent` second-level cache READ_WRITE → READ_ONLY (append-only).
+- MCP meter registration cached per (tool, outcome) instead of `register()`
+  per call.
+- Response copy buffers: static-file copy capped by payload up to 256 KB
+  (was 16 KB alloc per request), region writer likewise (was 8 KB).
+- Docker: drop Shenandoah experimental interval/uncommit flags (idle-cycle
+  tax; defaults are the right fallback triggers), drop `+UseStringDeduplication`
+  from Shenandoah images (G1-only feature, was a no-op), drop
+  `-XX:-UseBASE64Intrinsics` (no JDK 25 justification; ~5 µs/cert penalty).
+  `UnlockExperimentalVMOptions` kept (zero gain removing, protects custom opts).
+
+**Measured and rejected / deferred**
+
+- Leyden `aot-jar` spike (manual training with HTTP load):
+  `app.aot` = 213 MB (+109% artifact). Alternating boots (×3):
+  plain 3.60/3.86/3.60 s → Leyden 1.94/1.92/1.91 s (−47%); idle RSS
+  795/780/804 → 622/630/638 MB (−21%); first-bench CPU equal-or-better
+  (no time-to-peak regression at this scale). Not adopted as default
+  packaging: cache size, exact-JDK/path pinning and Docker's existing
+  runtime-training script (boot-only, custom classloader — likely
+  near-zero benefit per fleet) need a deliberate rework. Best fit is the
+  desktop cold-start path. Reverted to uber-jar after the spike.
+- Code cache measured: with Docker's `-XX:ReservedCodeCacheSize=96m
+  -XX:CICompilerCount=2`, boot + rotate/reject load peaked at **23.8 MB of
+  96 MB (24%)**, zero flushes. Keep 96 m (decision rule was >80% → raise).
+- G1 heap-region 8m A/B: mixed within noise — no flag change.
+- Jackson Blackbird micro-bench (DTO graph): median ratio 1.06 under load —
+  inconclusive, not wired in.
+- Debug-info trim (`-g:lines,source`): ≤0.65 MB compressed on own classes —
+  not worth the debugger cost.
+- Vert.x native transport (epoll): no published gains, servlet path
+  bottleneck elsewhere — parked. Swagger/OpenAPI prod exposure hardening,
+  subprocess global budget + `--jobs` caps, static double-resolve fix,
+  Fault-Tolerance migration, @ConfigMapping: documented follow-ups with
+  recipes in the fleet findings (this doc's round-3 notes + part-2 backlog).
+
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,
@@ -282,6 +387,13 @@ was not re-measured — this harness has no licence/API-key setup.
   extract-image-scans, auto-split), `:proprietary` (DatabaseConfigSource,
   rate-limit, security configuration) + spotlessCheck on all modules.
   `OverlayImageControllerTest` stubs updated for `load(MultipartFile)`.
+- Round 3 targeted tests pass: `:common` (ProcessExecutor, factory,
+  TempFile, JobExecutor/JobQueue, ToolIORegistry, BCrypt), `:stirling-pdf`
+  (Stamp, ReactRouting, ToolIO), `:proprietary` (SAML, McpCallObserver,
+  ToolUsageSignal, DatabaseConfigSource), `:saas` (LegalConsent via
+  `STIRLING_FLAVOR=saas`). Live smoke on the round-3 jar: OpenAPI gzip +
+  ETag/304 verified by curl, group docs serve JSON with and without
+  `Accept: application/json`, code-cache peak measured at 24% of cap.
 - Final combined-jar quick bench (`q402final`, unshaken): all statuses
   correct, but host load was 70-102 during the run, so its CPU/req
   (reject47 ~200 ms, rotate4.7@8c ~82 ms) is ~2x the earlier

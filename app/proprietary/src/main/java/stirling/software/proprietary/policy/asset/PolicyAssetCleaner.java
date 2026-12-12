@@ -76,7 +76,10 @@ public class PolicyAssetCleaner {
      * upload is unreferenced everywhere or nowhere. Runs at startup too, so an instance restarted
      * more often than daily still reclaims; the age cutoff is what keeps fresh uploads safe.
      */
-    @Scheduled(every = "24h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(
+            every = "24h",
+            delayed = "10m",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void sweepAbandonedUploads() {
         long cutoff = clock.get().minus(ABANDONED_UPLOAD_AGE).toEpochMilli();
         try {
