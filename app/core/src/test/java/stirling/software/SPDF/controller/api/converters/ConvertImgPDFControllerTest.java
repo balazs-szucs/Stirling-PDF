@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 
 import stirling.software.SPDF.config.EndpointConfiguration;
+import stirling.software.SPDF.model.api.converters.ConvertToImageRequest;
 import stirling.software.SPDF.model.api.converters.ConvertToPdfRequest;
 import stirling.software.common.service.CustomPDFDocumentFactory;
 import stirling.software.common.util.GeneralUtils;
@@ -172,6 +173,35 @@ class ConvertImgPDFControllerTest {
 
             assertSame(expectedResponse, response);
         }
+    }
+
+    @Test
+    void convertToImage_unsupportedFormatThrowsInsteadOfEmptyDownload() {
+        ConvertToImageRequest request = new ConvertToImageRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "source.pdf", "application/pdf", new byte[] {1, 2, 3}));
+        request.setImageFormat("exe");
+        request.setSingleOrMultiple("single");
+        request.setColorType("color");
+        request.setDpi(72);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.convertToImage(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("exe");
+        Mockito.verifyNoInteractions(pdfDocumentFactory);
+    }
+
+    @Test
+    void convertToImage_blankFormatThrowsInsteadOfEmptyDownload() {
+        ConvertToImageRequest request = new ConvertToImageRequest();
+        request.setFileInput(
+                new MockMultipartFile(
+                        "fileInput", "source.pdf", "application/pdf", new byte[] {1, 2, 3}));
+        request.setImageFormat("");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.convertToImage(request))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -74,6 +75,11 @@ public class ConvertImgPDFController {
             RegexPatternUtils.getInstance().getPattern(RegexPatternUtils.getExtensionRegex());
     private static final String DEFAULT_COMIC_NAME = "comic";
 
+    // Formats PdfUtils can actually render (ImageIO writers plus the tiff/webp special paths);
+    // anything else renders to zero bytes, which must not be returned as a successful download.
+    private static final Set<String> SUPPORTED_IMAGE_FORMATS =
+            Set.of("png", "jpeg", "jpg", "gif", "webp", "tiff", "tif", "bmp");
+
     private boolean isGhostscriptEnabled() {
         return endpointConfiguration.isGroupEnabled("Ghostscript");
     }
@@ -109,6 +115,14 @@ public class ConvertImgPDFController {
                 (requestedDpi == null || requestedDpi <= 0)
                         ? ConvertToImageRequest.DEFAULT_DPI
                         : requestedDpi;
+        if (imageFormat == null
+                || !SUPPORTED_IMAGE_FORMATS.contains(imageFormat.trim().toLowerCase(Locale.ROOT))) {
+            throw ExceptionUtils.createIllegalArgumentException(
+                    "error.unsupportedImageFormat",
+                    "Unsupported image format {0}. Supported formats: png, jpeg, jpg, gif,"
+                            + " webp, tiff, tif, bmp",
+                    imageFormat);
+        }
         String pageNumbers = request.getPageNumbers();
         boolean includeAnnotations = Boolean.TRUE.equals(request.getIncludeAnnotations());
         Path tempFile = null;
