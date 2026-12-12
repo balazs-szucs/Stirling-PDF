@@ -77,6 +77,30 @@ class ZipBombGuardTest {
     }
 
     @Test
+    void limitEntry_underLimit_passesBytesThrough() throws Exception {
+        byte[] data = new byte[512];
+        ZipBombGuard.Budget budget = new ZipBombGuard.Budget(1000, 1_000_000, 100);
+        assertArrayEquals(data, budget.limitEntry(new ByteArrayInputStream(data)).readAllBytes());
+    }
+
+    @Test
+    void limitEntry_overPerEntryLimit_throwsWhileStreaming() {
+        ZipBombGuard.Budget budget = new ZipBombGuard.Budget(1000, 1_000_000, 100);
+        assertThrows(
+                ZipBombGuard.ZipBombException.class,
+                () -> budget.limitEntry(new ByteArrayInputStream(new byte[2000])).readAllBytes());
+    }
+
+    @Test
+    void limitEntry_cumulativeTotal_throwsAcrossEntries() throws Exception {
+        ZipBombGuard.Budget budget = new ZipBombGuard.Budget(1000, 1500, 100);
+        budget.limitEntry(new ByteArrayInputStream(new byte[1000])).readAllBytes();
+        assertThrows(
+                ZipBombGuard.ZipBombException.class,
+                () -> budget.limitEntry(new ByteArrayInputStream(new byte[1000])).readAllBytes());
+    }
+
+    @Test
     void defaults_matchAttachmentServiceLimits() {
         assertEquals(100L * 1024 * 1024, ZipBombGuard.MAX_ENTRY_BYTES);
         assertEquals(500L * 1024 * 1024, ZipBombGuard.MAX_TOTAL_BYTES);

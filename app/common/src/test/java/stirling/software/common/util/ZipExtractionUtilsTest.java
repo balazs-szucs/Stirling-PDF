@@ -242,6 +242,22 @@ class ZipExtractionUtilsTest {
         }
 
         @Test
+        @DisplayName("an entry over the decompression budget is refused, not extracted")
+        void entryOverBudgetRefused() throws IOException {
+            byte[] zip = buildZip(new String[] {"big.bin"}, new byte[][] {new byte[64 * 1024]});
+            ZipBombGuard.Budget tinyBudget = new ZipBombGuard.Budget(1024, 4096, 100);
+
+            assertThatThrownBy(
+                            () ->
+                                    ZipExtractionUtils.extractZip(
+                                            resource(zip),
+                                            tempFileManager,
+                                            created::add,
+                                            tinyBudget))
+                    .isInstanceOf(ZipBombGuard.ZipBombException.class);
+        }
+
+        @Test
         @DisplayName("a truncated ZIP entry stream surfaces as an IOException")
         void corruptZip() throws IOException {
             // Build a real ZIP with compressible content, then truncate it mid-stream so the

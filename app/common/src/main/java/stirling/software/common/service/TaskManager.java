@@ -39,6 +39,7 @@ import stirling.software.common.cluster.JobStoreEntry.JobState;
 import stirling.software.common.model.job.JobResult;
 import stirling.software.common.model.job.JobStats;
 import stirling.software.common.model.job.ResultFile;
+import stirling.software.common.util.ZipBombGuard;
 
 /** Manages async tasks and their results */
 @Service
@@ -527,6 +528,7 @@ public class TaskManager {
             String zipFileId, String originalZipFileName) throws IOException {
         List<ResultFile> extractedFiles = new ArrayList<>();
 
+        ZipBombGuard.Budget budget = new ZipBombGuard.Budget();
         try (InputStream fileStream = fileStorage.retrieveInputStream(zipFileId);
                 ZipInputStream zipIn =
                         ZipSecurity.createHardenedInputStream(
@@ -535,9 +537,10 @@ public class TaskManager {
             while ((entry = zipIn.getNextEntry()) != null) {
                 if (!entry.isDirectory()) {
                     String contentType = determineContentType(entry.getName());
+                    // The hardened stream only checks entry names; cap decompressed bytes too.
                     // storeInputStream returns the fileId and byte count - no extra stat needed
                     FileStorage.StoredFile stored =
-                            fileStorage.storeInputStream(zipIn, entry.getName());
+                            fileStorage.storeInputStream(budget.limitEntry(zipIn), entry.getName());
 
                     ResultFile resultFile =
                             ResultFile.builder()

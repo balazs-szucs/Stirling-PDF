@@ -88,6 +88,47 @@ public class ZipBombGuard {
             addToTotal(written);
         }
 
+        /**
+         * Wrap an entry stream so streaming consumers (which never materialise the entry) are still
+         * capped per entry and in total, instead of reading unbounded decompressed bytes.
+         */
+        public InputStream limitEntry(InputStream entryStream) throws ZipBombException {
+            countEntry();
+            // Budget state is mutated from the reading thread only; entries are read sequentially.
+            return new java.io.FilterInputStream(entryStream) {
+                private long entryBytes;
+
+                private void account(long count) throws IOException {
+                    entryBytes += count;
+                    if (entryBytes > maxEntryBytes) {
+                        throw new ZipBombException(
+                                "Archive entry exceeds the maximum allowed size of "
+                                        + maxEntryBytes
+                                        + " bytes");
+                    }
+                    addToTotal(count);
+                }
+
+                @Override
+                public int read() throws IOException {
+                    int value = super.read();
+                    if (value != -1) {
+                        account(1);
+                    }
+                    return value;
+                }
+
+                @Override
+                public int read(byte[] buffer, int offset, int length) throws IOException {
+                    int read = super.read(buffer, offset, length);
+                    if (read > 0) {
+                        account(read);
+                    }
+                    return read;
+                }
+            };
+        }
+
         private void countEntry() throws ZipBombException {
             if (++entryCount > maxEntries) {
                 throw new ZipBombException(
