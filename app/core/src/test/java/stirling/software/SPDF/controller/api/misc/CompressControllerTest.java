@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -187,6 +188,30 @@ class CompressControllerTest {
 
             assertThatThrownBy(() -> controller.optimizePdf(request))
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("unreadable PDF is rejected instead of being returned unchanged as a 200")
+        void corruptFile_throwsPdfCorrupted() throws Exception {
+            OptimizePdfRequest request = new OptimizePdfRequest();
+            request.setFileInput(
+                    new MockMultipartFile(
+                            "fileInput",
+                            "corrupt.pdf",
+                            MediaType.APPLICATION_PDF_VALUE,
+                            "not a pdf at all".getBytes(StandardCharsets.UTF_8)));
+            request.setOptimizeLevel(3);
+            when(pdfDocumentFactory.load(any(java.io.File.class)))
+                    .thenThrow(
+                            stirling.software.common.util.ExceptionUtils
+                                    .createPdfCorruptedException(
+                                            "during compress",
+                                            new java.io.IOException("Invalid PDF header")));
+
+            assertThatThrownBy(() -> controller.optimizePdf(request))
+                    .isInstanceOf(
+                            stirling.software.common.util.ExceptionUtils.PdfCorruptedException
+                                    .class);
         }
 
         @Test

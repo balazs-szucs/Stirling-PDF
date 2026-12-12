@@ -132,6 +132,10 @@ public class CompressController {
         long inputFileSize = Files.size(originalFile);
 
         try {
+            // The optimizer falls back to returning its input unchanged when nothing can be
+            // gained, so an unreadable upload must be rejected here first; otherwise a corrupt
+            // file would be handed back byte-for-byte as a successful "compressed" PDF.
+            try (PDDocument ignored = pdfDocumentFactory.load(originalTempFile.getFile())) {}
             if (autoMode) {
                 double sizeReductionRatio = expectedOutputSize / (double) inputFileSize;
                 optimizeLevel = determineOptimizeLevel(sizeReductionRatio);
