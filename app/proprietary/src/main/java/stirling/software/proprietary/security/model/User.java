@@ -73,6 +73,12 @@ public class User implements UserDetails, Serializable {
     @Column(name = "forcePasswordChange")
     private Boolean forcePasswordChange = false;
 
+    // Epoch ms of the last password change; tokens issued before it are rejected by the JWT
+    // filter, so a password change ends every session minted under the old password.
+    @Column(name = "tokens_valid_after")
+    @JsonIgnore
+    private Long tokensValidAfter;
+
     @Column(name = "roleName")
     private String roleName;
 

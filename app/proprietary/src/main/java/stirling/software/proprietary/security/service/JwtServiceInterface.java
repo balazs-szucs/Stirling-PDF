@@ -9,6 +9,12 @@ import jakarta.servlet.http.HttpServletRequest;
 public interface JwtServiceInterface {
 
     /**
+     * Millisecond-precision issuance claim, so password-change cutoffs can tell same-second tokens
+     * apart.
+     */
+    String TOKEN_ISSUED_AT_MS_CLAIM = "tokenIssuedAtMs";
+
+    /**
      * Generate a JWT token for the authenticated user
      *
      * @param authentication Spring Security authentication object
@@ -112,4 +118,13 @@ public interface JwtServiceInterface {
      * @return true if JWT is enabled, false otherwise
      */
     boolean isJwtEnabled();
+
+    /**
+     * Revoke one presented token so logout actually ends that session server-side, not only in the
+     * client. Stateless JWTs otherwise stay valid until expiry. Best-effort implementations may
+     * keep the revocation in memory; the token still expires on schedule.
+     *
+     * @param token the raw JWT presented at logout, or null
+     */
+    default void revokeToken(String token) {}
 }

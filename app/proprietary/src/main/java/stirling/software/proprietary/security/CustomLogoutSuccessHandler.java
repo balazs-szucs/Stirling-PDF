@@ -64,6 +64,9 @@ public class CustomLogoutSuccessHandler extends SimpleUrlLogoutSuccessHandler {
             throws IOException {
 
         String username = resolveUsername(request, authentication);
+        if (jwtService != null) {
+            jwtService.revokeToken(jwtService.extractToken(request));
+        }
         if (username != null) {
             aiUserDataService.purgeUserDocuments(username);
         }

@@ -210,10 +210,12 @@ class UserServiceMoreTest {
         void changePassword() throws SQLException, UnsupportedProviderException {
             User u = user("p");
             when(passwordEncoder.encode("new")).thenReturn("enc");
+            long before = System.currentTimeMillis();
 
             userService.changePassword(u, "new");
 
             assertThat(u.getPassword()).isEqualTo("enc");
+            assertThat(u.getTokensValidAfter()).isNotNull().isGreaterThanOrEqualTo(before);
             verify(userRepository).save(u);
             verify(databaseService).exportDatabase();
         }

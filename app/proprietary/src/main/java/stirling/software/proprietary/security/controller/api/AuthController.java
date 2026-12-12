@@ -296,6 +296,7 @@ public class AuthController {
     public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
         try {
             String username = jwtService.extractUsernameFromRequestAllowExpired(request);
+            jwtService.revokeToken(jwtService.extractToken(request));
             SecurityContextHolder.clearContext();
             aiUserDataService.purgeUserDocuments(username);
 

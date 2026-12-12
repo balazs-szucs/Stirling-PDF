@@ -377,4 +377,52 @@ class JwtServiceTest {
         // Verify fallback logic was used
         verify(keystoreService, atLeast(1)).getActiveKey();
     }
+
+    @Test
+    void generatedTokenCarriesMillisecondIssuanceClaim() {
+        when(keystoreService.getActiveKey()).thenReturn(testVerificationKey);
+        when(keystoreService.getKeyPair("test-key-id")).thenReturn(Optional.of(testKeyPair));
+
+        String token = jwtService.generateToken("testuser", new HashMap<>());
+
+        Map<String, Object> claims = jwtService.extractClaims(token);
+        assertTrue(claims.get(JwtServiceInterface.TOKEN_ISSUED_AT_MS_CLAIM) instanceof Number);
+    }
+
+    @Test
+    void revokedTokenFailsValidationAndRefreshReads() {
+        when(keystoreService.getActiveKey()).thenReturn(testVerificationKey);
+        when(keystoreService.getKeyPair("test-key-id")).thenReturn(Optional.of(testKeyPair));
+
+        String token = jwtService.generateToken("testuser", new HashMap<>());
+        assertDoesNotThrow(() -> jwtService.validateToken(token));
+
+        jwtService.revokeToken(token);
+
+        assertThrows(AuthenticationFailureException.class, () -> jwtService.validateToken(token));
+        assertThrows(
+                AuthenticationFailureException.class,
+                () -> jwtService.extractClaimsAllowExpired(token));
+    }
+
+    @Test
+    void revokingOneTokenLeavesOtherTokensValid() {
+        when(keystoreService.getActiveKey()).thenReturn(testVerificationKey);
+        when(keystoreService.getKeyPair("test-key-id")).thenReturn(Optional.of(testKeyPair));
+
+        String loggedOut = jwtService.generateToken("testuser", Map.of("session", "a"));
+        String otherSession = jwtService.generateToken("testuser", Map.of("session", "b"));
+
+        jwtService.revokeToken(loggedOut);
+
+        assertThrows(
+                AuthenticationFailureException.class, () -> jwtService.validateToken(loggedOut));
+        assertDoesNotThrow(() -> jwtService.validateToken(otherSession));
+    }
+
+    @Test
+    void revokeTokenIgnoresBlankTokens() {
+        assertDoesNotThrow(() -> jwtService.revokeToken(null));
+        assertDoesNotThrow(() -> jwtService.revokeToken(" "));
+    }
 }

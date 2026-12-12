@@ -260,10 +260,12 @@ class AuthControllerMoreTest {
         void logoutSucceeds() throws Exception {
             // Null username makes the async purge a no-op, avoiding the stubbed-out engine client.
             when(jwtService.extractUsernameFromRequestAllowExpired(any())).thenReturn(null);
+            when(jwtService.extractToken(any())).thenReturn("presented-token");
 
             mockMvc.perform(post("/api/v1/auth/logout"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.message").value("Logged out successfully"));
+            verify(jwtService).revokeToken("presented-token");
         }
     }
 

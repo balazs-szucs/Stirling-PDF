@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.slf4j.MDC;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -36,6 +37,7 @@ import stirling.software.common.model.ApplicationProperties;
 import stirling.software.common.model.exception.UnsupportedProviderException;
 import stirling.software.proprietary.security.model.ApiKeyAuthenticationToken;
 import stirling.software.proprietary.security.model.AuthenticationType;
+import stirling.software.proprietary.security.model.User;
 import stirling.software.proprietary.security.model.exception.AuthenticationFailureException;
 import stirling.software.proprietary.security.service.ApiKeyAuthenticationService;
 import stirling.software.proprietary.security.service.ApiKeyAuthenticationService.ApiKeyAuthentication;
@@ -205,6 +207,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             processUserAuthenticationType(claims, username);
             UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+            assertIssuedAfterPasswordChange(claims, userDetails);
 
             if (userDetails != null) {
                 UsernamePasswordAuthenticationToken authToken =
@@ -217,6 +220,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 throw new UsernameNotFoundException("User not found: " + username);
             }
         }
+    }
+
+    private void assertIssuedAfterPasswordChange(
+            Map<String, Object> claims, UserDetails userDetails) {
+        if (!(userDetails instanceof User user) || user.getTokensValidAfter() == null) {
+            return;
+        }
+        long issuedAtMs = issuedAtMs(claims);
+        if (issuedAtMs >= 0 && issuedAtMs < user.getTokensValidAfter()) {
+            throw new BadCredentialsException("Token issued before the latest password change");
+        }
+    }
+
+    private long issuedAtMs(Map<String, Object> claims) {
+        Object issuedAtMs = claims.get(JwtServiceInterface.TOKEN_ISSUED_AT_MS_CLAIM);
+        if (issuedAtMs instanceof Number number) {
+            return number.longValue();
+        }
+        // Legacy tokens have second-precision iat only; its truncation still precedes a
+        // millisecond cutoff set at password-change time.
+        Object iat = claims.get("iat");
+        if (iat instanceof Number number) {
+            return number.longValue() * 1000L;
+        }
+        if (iat instanceof java.util.Date date) {
+            return date.getTime();
+        }
+        return -1L;
     }
 
     private void processUserAuthenticationType(Map<String, Object> claims, String username)

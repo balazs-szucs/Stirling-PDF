@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +54,9 @@ public class JwtService implements JwtServiceInterface {
     private final KeyPersistenceServiceInterface keyPersistenceService;
     private final boolean v2Enabled;
     private final ApplicationProperties.Security securityProperties;
+
+    /** SHA-256 of a logged-out token -> its expiry (epoch ms); entries are purged once expired. */
+    private final ConcurrentHashMap<String, Long> revokedTokenHashes = new ConcurrentHashMap<>();
 
     @Autowired
     public JwtService(
@@ -97,6 +101,7 @@ public class JwtService implements JwtServiceInterface {
             var builder =
                     Jwts.builder()
                             .claims(claims)
+                            .claim(TOKEN_ISSUED_AT_MS_CLAIM, System.currentTimeMillis())
                             .subject(username)
                             .issuer(JwtConstants.ISSUER)
                             .issuedAt(new Date())
@@ -131,6 +136,7 @@ public class JwtService implements JwtServiceInterface {
             var builder =
                     Jwts.builder()
                             .claims(claims)
+                            .claim(TOKEN_ISSUED_AT_MS_CLAIM, System.currentTimeMillis())
                             .subject(username)
                             .issuer(JwtConstants.ISSUER)
                             .issuedAt(new Date())
@@ -210,7 +216,65 @@ public class JwtService implements JwtServiceInterface {
         if (MCP_ACCESS_TOKEN_USE.equals(claims.get(TOKEN_USE_CLAIM))) {
             throw new AuthenticationFailureException("MCP access tokens are only valid at /mcp");
         }
+        assertNotRevoked(token);
         return claims;
+    }
+
+    @Override
+    public void revokeToken(String token) {
+        if (token == null || token.isBlank()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        revokedTokenHashes.entrySet().removeIf(entry -> entry.getValue() <= now);
+        long expMillis;
+        try {
+            expMillis = epochMillis(extractClaimsAllowExpired(token).get("exp"));
+            if (expMillis <= now) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            // Unparseable tokens fail validation anyway; keep the entry only briefly.
+            expMillis = now + getExpirationMillis();
+        }
+        revokedTokenHashes.put(hashToken(token), expMillis);
+    }
+
+    private void assertNotRevoked(String token) {
+        if (revokedTokenHashes.isEmpty()) {
+            return;
+        }
+        String hash = hashToken(token);
+        Long expMillis = revokedTokenHashes.get(hash);
+        if (expMillis == null) {
+            return;
+        }
+        if (expMillis <= System.currentTimeMillis()) {
+            revokedTokenHashes.remove(hash, expMillis);
+            return;
+        }
+        throw new AuthenticationFailureException("The token has been revoked");
+    }
+
+    private static String hashToken(String token) {
+        try {
+            byte[] digest =
+                    java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static long epochMillis(Object claimValue) {
+        if (claimValue instanceof Date date) {
+            return date.getTime();
+        }
+        if (claimValue instanceof Number number) {
+            return number.longValue() * 1000L;
+        }
+        return -1L;
     }
 
     private Claims parseClaims(String token, boolean allowExpired) {

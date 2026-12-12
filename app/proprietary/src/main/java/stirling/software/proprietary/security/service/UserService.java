@@ -470,6 +470,7 @@ public class UserService implements UserServiceInterface {
             throws SQLException, UnsupportedProviderException {
         orgOwnerService.protect(user.getId(), true);
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setTokensValidAfter(System.currentTimeMillis());
         userRepository.save(user);
         exportAfterCommit();
     }
