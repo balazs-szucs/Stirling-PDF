@@ -62,20 +62,23 @@ stops the 1 KB read/write syscall churn. Either alone leaves most of the gap.
    shared counter). Previously one never-evicted meter per session forever —
    registry and every Prometheus scrape grew without bound.
 
-## Tree-shaking experiment (measured, NOT enabled by default)
+## Tree-shaking (round 2: enabled with exclusions)
 
-`quarkus.package.jar.tree-shake.mode=classes` on the uber-jar:
-235,144,191 → 193,754,510 bytes compressed (−42 MB, −18%), files
-119,775 → 95,228. Boot/rotate/bench on the shaken jar were fine and smoke
-passed (health, all OpenAPI groups, merge→200/2 pages, split→200, rotate,
-rejected upload). **Not enabled**: reflection-heavy paths (SAML login, POI
-Office conversion, Batik SVG, veraPDF) were not exercised, full API suites
-not run. To enable later: add the safe-first
+`quarkus.package.jar.tree-shake.mode=classes` on the uber-jar (round-1
+measurement, no exclusions): 235,144,191 → 193,754,510 bytes compressed
+(−18%). Round 2 enables it **with** the safe-first
 `quarkus.package.jar.tree-shake.excluded-artifacts` list (BouncyCastle ×3,
-POI/XMLBeans, Batik bridge/transcoder, OpenSAML ×4 + Santuario, SnakeYAML —
-see research notes) and run the behave/playwright suites against the shaken
-jar first. Boot-time effect could not be measured (host saturated by other
-workloads during the session).
+POI/poi-ooxml/XMLBeans, Batik bridge/transcoder, OpenSAML ×4 + Santuario
+xmlsec, SnakeYAML-Engine): 234,185,637 → **199,468,291 bytes (−14.8%)**.
+Smoke on the shaken jar: boot + liveness, main OpenAPI doc (2,584,864 B)
+and group docs (file-processing 1,237,224 B — requires an explicit
+`Accept: application/json`; without it the SPA fallback answers, identical
+on shaken and unshaken jars), merge (200, valid 2-page PDF), split-pages
+(200 zip), rotate/reject/small bench all correct at unshaken CPU levels.
+Residual risk: proprietary-flavour reflection paths were not exercised
+against the shaken jar — the excluded artifacts cover the known
+reflection-heavy libraries (their classes verified present in the jar);
+CI behave suites on the shaken packaging are the remaining gate.
 
 ## Jetty / Vert.x-native / virtual threads — settled
 
@@ -92,7 +95,9 @@ workloads during the session).
 ## Fleet research (100 area agents) — top next items, ranked
 
 Implemented above from the fleet: mailer removal, metrics bound, ONNX thread
-bound, zip buffering. Next by expected value (not yet done):
+bound, zip buffering. Round 2 (section above) additionally implemented items
+1, 2, 3, the factory part of 7, and the Agroal/compression parts of 11.
+Remaining, by expected value:
 
 1. **Remember-me does 3 reads + 1 write + rotation per request**
    (`PersistentTokenBasedRememberMeServices`): throttle rotation, merge
@@ -146,6 +151,119 @@ bound, zip buffering. Next by expected value (not yet done):
     (area 54); compression media list includes already-compressed
     woff2/fonts (area 28).
 
+## Round 2 (same day): fleet top items implemented
+
+All on `perf/quarkus-402-modernization` after the round-1 commit. Host load
+was 25–115 during measurement; CPU-per-request from alternating ABBA runs is
+the reliable metric (wall/boot/RSS single-shots flagged where used).
+
+**Security chain (fleet items 1–3)**
+
+- `RequestMatcher`: patterns pre-split with wildcard segments compiled once
+  at factory time (was regex compile per segment per request);
+  `pathWithinApplication` cached in a request attribute (was recomputed by
+  ~15 filters per request); static wildcard-segment regexes cached in a
+  `ConcurrentHashMap`.
+- `CorsFilter.addVary` fast path when no `Vary` header exists yet (the common
+  case). Origin regexes were already precompiled in `CorsConfiguration`.
+- Remember-me rotation throttled to 60 s: within the window the presented
+  token still equals the stored token, so per-request auto-login skips the
+  DB write + `Set-Cookie`. The window bounds off the token's stored date, so
+  all cluster nodes agree; theft detection resumes at the next rotation.
+- Filter dedupe: `OrderedFilterChain` runs every CDI `Filter` bean, and
+  `JwtAuthenticationFilter`/`UserAuthenticationFilter` are also inside the
+  security chains, so they were invoked twice per request (second run a
+  no-op via `OncePerRequestFilter`, but still an invocation + attribute
+  allocation). `FilterChainProxy.containedFilters()` now exposes chain
+  members by identity and the ordered chain excludes them. When login is
+  disabled the chains do not contain them, so they still run there exactly
+  as before.
+- `ValkeyRateLimitStore`: Bucket4j CAS `maxRetries=3` (default is unbounded
+  — a hot bucket could spin a request thread against Valkey indefinitely).
+  The filter already fails open on store errors, and a daily quota is not a
+  security control, so bounded retries are the right trade.
+- Compression media list trimmed: already-compressed font formats
+  (woff/woff2/ttf/otf/…) removed from `quarkus.http.compress-media-types`.
+
+**PDF path (fleet item 7, partial)**
+
+- `CustomPDFDocumentFactory.load(MultipartFile)`: parser-spooled uploads are
+  now parsed in place via non-deleting random-access read — no heap slurp
+  for ≤10 MB uploads and no second temp-file copy for larger ones (the
+  previous `>10 MB` path copied the spooled file to a fresh temp first).
+  New `MultipartFile.spooledPath()` seam that never forces a spool;
+  `InMemoryMultipartFile` keeps the old paths. Password loads unchanged.
+  ABBA vs the round-1 jar: rotate 4.7 MB CPU/req within noise
+  (@8c +10%, @32c −4%, small −15%, reject −10%) — no regression signal;
+  the win is allocation/temp-IO, not headline CPU on this host.
+- `getBytes()` removed at: `OverlayImageController` (PDF side →
+  `load(MultipartFile)`), `ColorSpaceConversionStrategy` (→ `transferTo`),
+  `ValidateComplianceController` (validates directly from the spooled file;
+  bytes materialize only for the pass-through response). Remaining sites
+  (`OfficeDocumentSanitizer`, EML/SVG helpers, proprietary audit/UA
+  services, internal API client bodies) are byte[]-API-bound; converting
+  them means changing those APIs' signatures — follow-up, not done here.
+- Zip levels: bench on the bench PDFs showed `NO_COMPRESSION` 20–40× faster
+  than default deflate at +0.07% size on already-compressed content
+  (4.7 MB: ~130 ms → ~7 ms/file). `setLevel(NO_COMPRESSION)` applied at the
+  10 file-backed sites that zip produced PDFs/PNGs (split ×4, chapters,
+  poster, OCR, blank-page, extract-image-scans, PDF→CBZ, SVG→PDF).
+  Deliberately excluded: `AutoSplitPdfController` (its PDFs are saved
+  uncompressed by PDFBox — PDFBOX-6203 — so zip deflate is the only
+  compression), `ExtractImagesController` (explicit `BEST_COMPRESSION` is
+  documented author intent), `ConvertPDFToHtml`/`ExtractCSV` (text),
+  `FormFillController` (explicit DEFLATED fields entry), `PipelineController`
+  (arbitrary tool outputs, some uncompressed), `OfficeDocumentSanitizer`
+  (format-internal). `BlankPageController` also gained the buffered
+  and the buffered output it lacked.
+- `JobQueue`: queued async jobs now run under a semaphore of
+  `stirling.job.queue.max-concurrent-jobs` permits (default: cores). Before,
+  dispatch was rate-limited but concurrently running jobs were unbounded on
+  the virtual-thread executor.
+
+**Runtime / boot (fleet items 4, 11 partial)**
+
+- `DatabaseConfigSource`: non-SaaS Agroal pools sized — H2 max 10 / PG max
+  20, min 2 (was Agroal default max 50). SaaS Hikari-mapped sizing unchanged.
+- `EndpointRegistry`: lazy scan is now double-checked-locked (was an
+  unsynchronised check-then-scan race on first concurrent requests).
+  Jandex build-time collection remains the bigger follow-up (~10–50 ms
+  one-off at first request, not boot).
+- G1 heap-region A/B (`-XX:G1HeapRegionSize=8m` vs default, ABBA): mixed
+  within noise (@8c better, @32c worse) — **no Docker flag change**;
+  retest on a quiet Linux host before touching `_JVM_OPTS`.
+- Jackson Blackbird micro-bench (DTO-shaped graph, 50k iters × 5 rounds):
+  median stock-vs-Blackbird ratio 1.06 under load 100+ — inconclusive and
+  Jackson is not the bottleneck here. **Not wired in** (no demonstrated
+  benefit); retest on a quiet host.
+- Docker heap sizing already has the fleet's container table in
+  `scripts/init-without-ocr.sh` (MaxRAMPercentage 55/60/65/70% by container
+  size, scaled MaxMetaspace) — nothing to add. Flag audit: the no-op-ish
+  flags in standard `_JVM_OPTS` (`+UseG1GC`,
+  `G1PeriodicGCSystemLoadThreshold=0.0`, `+UnlockExperimentalVMOptions`)
+  are harmless defaults; `-XX:-UseBASE64Intrinsics` and
+  `G1PeriodicGCInterval=10000` left untouched pending quiet-host A/B.
+
+**Head-to-head vs current upstream main (Spring Boot 4.1.2, 3.6.0)**
+
+Same harness, login off, `-Xmx2g`, alternating ABBA (host load 34–56).
+Jar sizes: Spring fat jar 224.4 MB vs Quarkus uber-jar 223.3 MB (round-2,
+pre-tree-shake). CPU per request (medians):
+
+| Workload | Spring | Quarkus r2 | Δ |
+|---|---|---|---|
+| Rejected 47 MB upload | ~176 ms | ~170 ms | −3% |
+| Rotate 4.7 MB @8c | ~99 ms | ~88 ms | −11% |
+| Rotate 4.7 MB @32c | ~141 ms | ~143 ms | level |
+| Rotate 267 KB @32c | ~12.2 ms | ~12.8 ms | level |
+
+Wall-clock at 32 clients still favours Spring (37–45 vs 30–37 req/s on
+4.7 MB) at equal CPU/req — contention/threading under external load, not
+per-request cost. Boot-to-liveness: Quarkus ~10 s vs Spring ~26–54 s.
+Idle RSS after GC: Quarkus 282–374 MB vs Spring 387–411 MB (noisy, treat
+as indicative). Login-on small-request advantage (Dec report, 2.2–3.5×)
+was not re-measured — this harness has no licence/API-key setup.
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,
@@ -158,6 +276,12 @@ bound, zip buffering. Next by expected value (not yet done):
 - Full `task backend:check` was **not** run in this session (host load);
   run it before merge. Tree-shaken jar additionally needs the API/behave
   suites before enabling.
+- Round 2 targeted tests pass: `:common` (factory, job queue, request
+  matcher, CORS, remember-me, endpoint registry), `:stirling-pdf` (split
+  ×4, poster, blank-page, overlay-image, validate-compliance, OCR,
+  extract-image-scans, auto-split), `:proprietary` (DatabaseConfigSource,
+  rate-limit, security configuration) + spotlessCheck on all modules.
+  `OverlayImageControllerTest` stubs updated for `load(MultipartFile)`.
 - Final combined-jar quick bench (`q402final`, unshaken): all statuses
   correct, but host load was 70-102 during the run, so its CPU/req
   (reject47 ~200 ms, rotate4.7@8c ~82 ms) is ~2x the earlier

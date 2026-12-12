@@ -49,6 +49,11 @@ public final class FileUploadMultipartFile implements MultipartFile {
     }
 
     @Override
+    public Path spooledPath() {
+        return delegate.uploadedFile();
+    }
+
+    @Override
     public String charSet() {
         return delegate.charSet();
     }

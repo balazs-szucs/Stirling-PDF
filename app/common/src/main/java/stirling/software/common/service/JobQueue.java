@@ -46,6 +46,12 @@ public class JobQueue {
     @ConfigProperty(name = "stirling.job.queue.max-wait-time-ms", defaultValue = "600000")
     private long maxWaitTimeMs = 600000; // 10 minutes
 
+    /** Concurrently running queued jobs; 0 means one per core. Bounds CPU-bound PDF work. */
+    @ConfigProperty(name = "stirling.job.queue.max-concurrent-jobs", defaultValue = "0")
+    private int maxConcurrentJobs = 0;
+
+    private volatile Semaphore concurrencyLimit;
+
     private volatile BlockingQueue<QueuedJob> jobQueue;
     private final Map<String, QueuedJob> jobMap = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler =
@@ -155,6 +161,11 @@ public class JobQueue {
     public void start() {
         log.debug("Starting JobQueue lifecycle");
         if (!running) {
+            int permits =
+                    maxConcurrentJobs > 0
+                            ? maxConcurrentJobs
+                            : Math.max(1, Runtime.getRuntime().availableProcessors());
+            concurrencyLimit = new Semaphore(permits);
             initializeSchedulers();
             running = true;
         }
@@ -373,9 +384,16 @@ public class JobQueue {
 
         jobExecutor.execute(
                 () -> {
-                    log.debug("Executing queued job {} (queued at {})", job.jobId, job.queuedAt);
-
+                    Semaphore limit = concurrencyLimit;
+                    boolean acquired = false;
                     try {
+                        if (limit != null) {
+                            limit.acquire();
+                            acquired = true;
+                        }
+                        log.debug(
+                                "Executing queued job {} (queued at {})", job.jobId, job.queuedAt);
+
                         // Execute with timeout
                         Object result = executeWithTimeout(job.work, job.timeoutMs);
 
@@ -386,10 +404,17 @@ public class JobQueue {
                             job.future.complete(ResponseEntity.ok(result));
                         }
 
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        job.future.completeExceptionally(e);
                     } catch (Exception e) {
                         log.error(
                                 "Error executing queued job {}: {}", job.jobId, e.getMessage(), e);
                         job.future.completeExceptionally(e);
+                    } finally {
+                        if (acquired) {
+                            limit.release();
+                        }
                     }
                 });
     }

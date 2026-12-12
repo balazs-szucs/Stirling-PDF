@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -268,6 +269,9 @@ public class ConvertSvgToPDF {
                 new ZipOutputStream(
                         new BufferedOutputStream(
                                 Files.newOutputStream(tempZipFile.getPath()), 262144))) {
+            // Entries are already-compressed PDFs/images; deflating again costs far more CPU than
+            // it saves in size.
+            zipOut.setLevel(Deflater.NO_COMPRESSION);
             for (ConvertedPdf pdf : pdfs) {
                 ZipEntry pdfEntry = new ZipEntry(pdf.filename);
                 zipOut.putNextEntry(pdfEntry);

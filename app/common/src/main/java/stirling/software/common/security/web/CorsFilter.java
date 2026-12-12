@@ -115,6 +115,12 @@ public class CorsFilter implements Filter {
 
     private static void addVary(HttpServletResponse response, String... names) {
         Collection<String> existing = response.getHeaders("Vary");
+        if (existing.isEmpty()) {
+            for (String n : names) {
+                response.addHeader("Vary", n);
+            }
+            return;
+        }
         List<String> present = new ArrayList<>();
         for (String v : existing) {
             for (String part : v.split(",")) {

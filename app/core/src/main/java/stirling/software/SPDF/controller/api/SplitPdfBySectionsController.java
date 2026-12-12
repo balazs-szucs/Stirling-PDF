@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.stream.IntStream;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -140,6 +141,9 @@ public class SplitPdfBySectionsController {
                                     new BufferedOutputStream(
                                             Files.newOutputStream(zipTempFile.getPath()),
                                             262144))) {
+                        // Entries are already-compressed PDFs/images; deflating again costs far
+                        // more CPU than it saves in size.
+                        zipOut.setLevel(Deflater.NO_COMPRESSION);
                         for (int pageIndex = 0;
                                 pageIndex < sourceDocument.getNumberOfPages();
                                 pageIndex++) {

@@ -57,17 +57,21 @@ public class EndpointRegistry {
     public List<Endpoint> getEndpoints() {
         List<Endpoint> local = endpoints;
         if (local == null) {
-            Set<Class<?>> classes = new LinkedHashSet<>();
-            for (Bean<?> bean :
-                    beanManager.getBeans(
-                            Object.class, jakarta.enterprise.inject.Any.Literal.INSTANCE)) {
-                Class<?> type = bean.getBeanClass();
-                if (type.isAnnotationPresent(Path.class) && Conditions.isActive(type)) {
-                    classes.add(type);
+            synchronized (this) {
+                local = endpoints;
+                if (local == null) {
+                    Set<Class<?>> classes = new LinkedHashSet<>();
+                    for (Bean<?> bean :
+                            beanManager.getBeans(
+                                    Object.class, jakarta.enterprise.inject.Any.Literal.INSTANCE)) {
+                        Class<?> type = bean.getBeanClass();
+                        if (type.isAnnotationPresent(Path.class) && Conditions.isActive(type)) {
+                            classes.add(type);
+                        }
+                    }
+                    endpoints = local = scan(classes);
                 }
             }
-            local = scan(classes);
-            endpoints = local;
         }
         return local;
     }

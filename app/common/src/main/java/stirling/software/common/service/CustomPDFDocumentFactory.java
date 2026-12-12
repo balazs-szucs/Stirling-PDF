@@ -138,6 +138,16 @@ public class CustomPDFDocumentFactory {
         if (size < SMALL_FILE_THRESHOLD) {
             return load(Files.readAllBytes(file.toPath()), readOnly);
         }
+        return loadFromRandomAccessFile(file, readOnly);
+    }
+
+    /**
+     * Loads from a file this class does not own, through a non-deleting random-access reader: the
+     * document holds the file open until closed and never deletes it. Used for large caller files
+     * and for parser-spooled uploads of any size.
+     */
+    private PDDocument loadFromRandomAccessFile(File file, boolean readOnly) throws IOException {
+        long size = file.length();
         MemorySnapshot mem = MemorySnapshot.capture();
         // Use the overridable method so that test spies (SpyPDFDocumentFactory) can intercept.
         StreamCacheCreateFunction cache = getStreamCacheFunction(size, mem);
@@ -233,11 +243,18 @@ public class CustomPDFDocumentFactory {
     }
 
     /**
-     * Loads a {@link MultipartFile}. Small uploads (<= {@link #SMALL_FILE_THRESHOLD}) are read
-     * directly into a byte array, bypassing the InputStream → temp-file round-trip and saving one
-     * disk write + read cycle on the hot path.
+     * Loads a {@link MultipartFile}. Parser-spooled uploads are parsed in place from their temp
+     * file; other small uploads (<= {@link #SMALL_FILE_THRESHOLD}) are read directly into a byte
+     * array, bypassing the InputStream → temp-file round-trip.
      */
     public PDDocument load(MultipartFile pdfFile, boolean readOnly) throws IOException {
+        Path spooled = pdfFile.spooledPath();
+        if (spooled != null && Files.isRegularFile(spooled)) {
+            // The multipart parser already spooled the upload to disk: parse it in place instead
+            // of slurping up to SMALL_FILE_THRESHOLD into the heap, or copying large uploads to a
+            // second temp file. The parser owns the file and deletes it at request end.
+            return loadFromRandomAccessFile(spooled.toFile(), readOnly);
+        }
         long size = pdfFile.getSize();
         if (size > 0 && size <= SMALL_FILE_THRESHOLD) {
             return load(pdfFile.getBytes(), readOnly);

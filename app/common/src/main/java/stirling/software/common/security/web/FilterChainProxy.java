@@ -67,6 +67,20 @@ public class FilterChainProxy implements Filter {
         chains = null;
     }
 
+    /**
+     * Every filter instance inside the built security chains, by identity. {@code
+     * OrderedFilterChain} runs all CDI {@code Filter} beans, so chain members that are also beans
+     * (JWT, user-auth) would otherwise be invoked twice per request.
+     */
+    public java.util.Set<Filter> containedFilters() {
+        java.util.Set<Filter> contained =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (SecurityFilterChain chain : chains()) {
+            contained.addAll(chain.getFilters());
+        }
+        return contained;
+    }
+
     @Override
     public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain)
             throws IOException, ServletException {

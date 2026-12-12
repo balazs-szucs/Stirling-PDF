@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -99,6 +100,9 @@ public class SplitPdfBySizeController {
                                     new BufferedOutputStream(
                                             Files.newOutputStream(zipTempFile.getPath()),
                                             262144))) {
+                // Entries are already-compressed PDFs/images; deflating again costs far more CPU
+                // than it saves in size.
+                zipOut.setLevel(Deflater.NO_COMPRESSION);
                 try (InputStream in = file.getInputStream()) {
                     Files.copy(in, sourceTempFile.getPath(), StandardCopyOption.REPLACE_EXISTING);
                 }

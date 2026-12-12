@@ -35,6 +35,7 @@ import stirling.software.common.util.WebResponseUtils;
 import stirling.software.common.web.HttpStatus;
 import stirling.software.common.web.InMemoryMultipartFile;
 import stirling.software.common.web.MediaType;
+import stirling.software.common.web.MultipartFile;
 import stirling.software.common.web.ResponseEntity;
 
 @ExtendWith(MockitoExtension.class)
@@ -108,7 +109,7 @@ class OverlayImageControllerTest {
         PDDocument mockDoc = new PDDocument();
         PDPage page = new PDPage(PDRectangle.A4);
         mockDoc.addPage(page);
-        when(pdfDocumentFactory.load(any(byte[].class))).thenReturn(mockDoc);
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(mockDoc);
 
         try (MockedStatic<WebResponseUtils> mockedWebResponse =
                 mockStatic(WebResponseUtils.class)) {
@@ -137,7 +138,8 @@ class OverlayImageControllerTest {
         request.setY(0);
         request.setEveryPage(false);
 
-        when(pdfDocumentFactory.load(any(byte[].class))).thenThrow(new IOException("bad PDF"));
+        when(pdfDocumentFactory.load(any(MultipartFile.class)))
+                .thenThrow(new IOException("bad PDF"));
 
         ResponseEntity<Resource> response = controller.overlayImage(request);
 
@@ -156,7 +158,7 @@ class OverlayImageControllerTest {
         PDDocument mockDoc = new PDDocument();
         mockDoc.addPage(new PDPage(PDRectangle.A4));
         mockDoc.addPage(new PDPage(PDRectangle.A4));
-        when(pdfDocumentFactory.load(any(byte[].class))).thenReturn(mockDoc);
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(mockDoc);
 
         try (MockedStatic<WebResponseUtils> mockedWebResponse =
                 mockStatic(WebResponseUtils.class)) {
@@ -187,7 +189,7 @@ class OverlayImageControllerTest {
 
         PDDocument mockDoc = new PDDocument();
         mockDoc.addPage(new PDPage(PDRectangle.A4));
-        when(pdfDocumentFactory.load(any(byte[].class))).thenReturn(mockDoc);
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(mockDoc);
 
         try (MockedStatic<WebResponseUtils> mockedWebResponse =
                 mockStatic(WebResponseUtils.class)) {
@@ -236,7 +238,7 @@ class OverlayImageControllerTest {
 
         PDDocument mockDoc = new PDDocument();
         mockDoc.addPage(new PDPage(PDRectangle.A4));
-        when(pdfDocumentFactory.load(any(byte[].class))).thenReturn(mockDoc);
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(mockDoc);
 
         try (MockedStatic<WebResponseUtils> mockedWebResponse =
                 mockStatic(WebResponseUtils.class)) {
@@ -265,7 +267,7 @@ class OverlayImageControllerTest {
 
         PDDocument mockDoc = new PDDocument();
         mockDoc.addPage(new PDPage(PDRectangle.A4));
-        when(pdfDocumentFactory.load(any(byte[].class))).thenReturn(mockDoc);
+        when(pdfDocumentFactory.load(any(MultipartFile.class))).thenReturn(mockDoc);
 
         try (MockedStatic<WebResponseUtils> mockedWebResponse =
                 mockStatic(WebResponseUtils.class)) {

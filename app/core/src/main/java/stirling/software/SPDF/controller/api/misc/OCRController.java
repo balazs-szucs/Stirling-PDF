@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -228,6 +229,9 @@ public class OCRController {
                         new ZipOutputStream(
                                 new BufferedOutputStream(
                                         Files.newOutputStream(tempZipFile.getPath()), 262144))) {
+                    // Entries are already-compressed PDFs/images; deflating again costs far more
+                    // CPU than it saves in size.
+                    zipOut.setLevel(Deflater.NO_COMPRESSION);
 
                     // Add PDF file to the zip
                     ZipEntry pdfEntry = new ZipEntry(outputFilename);

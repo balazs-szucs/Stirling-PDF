@@ -81,7 +81,6 @@ public class OverlayImageController {
         boolean everyPage = Boolean.TRUE.equals(request.getEveryPage());
 
         try {
-            byte[] pdfBytes = pdfFile.getBytes();
             byte[] imageBytes = imageFile.getBytes();
 
             boolean isSvg = SvgOverlayUtil.isSvgImage(imageBytes);
@@ -89,7 +88,7 @@ public class OverlayImageController {
                 imageBytes = svgSanitizer.sanitize(imageBytes);
             }
 
-            try (PDDocument document = pdfDocumentFactory.load(pdfBytes)) {
+            try (PDDocument document = pdfDocumentFactory.load(pdfFile)) {
                 int pages = document.getNumberOfPages();
                 for (int i = 0; i < pages; i++) {
                     PDPage page = document.getPage(i);

@@ -84,6 +84,13 @@ public class DatabaseConfigSource implements ConfigSourceFactory {
         if (password != null) {
             props.put("quarkus.datasource.\"" + unit + "\".password", password);
         }
+        // Pool sizing for self-hosted units: Agroal's default max (50) is far beyond Stirling's
+        // short transactions; the SaaS branch above maps explicit Hikari settings instead.
+        if (!"saas".equals(value(context, "stirling.flavor"))) {
+            String poolPrefix = "quarkus.datasource.\"" + unit + "\".jdbc.";
+            props.put(poolPrefix + "max-size", H2.equals(unit) ? "10" : "20");
+            props.put(poolPrefix + "min-size", "2");
+        }
         // Caffeine 2LC regions are process-local: off in cluster mode or when ruled out.
         if (bool(context, "cluster.enabled")
                 || "false".equalsIgnoreCase(value(context, "secondLevelCache.enabled"))) {

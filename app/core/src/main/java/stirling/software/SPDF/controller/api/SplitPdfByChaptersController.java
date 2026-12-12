@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -220,6 +221,9 @@ public class SplitPdfByChaptersController {
                 new ZipOutputStream(
                         new BufferedOutputStream(
                                 Files.newOutputStream(zipTempFile.getPath()), 262144))) {
+            // Entries are already-compressed PDFs/images; deflating again costs far more CPU than
+            // it saves in size.
+            zipOut.setLevel(Deflater.NO_COMPRESSION);
             if (hasForm) {
                 // JPDFium's FPDF_ImportPagesByIndex drops the AcroForm dictionary. For form
                 // PDFs, do the per-chapter extract via PDFBox so form fields survive the split.

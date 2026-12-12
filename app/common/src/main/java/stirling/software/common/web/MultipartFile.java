@@ -100,6 +100,15 @@ public interface MultipartFile extends FileUpload, stirling.software.common.io.I
         return null;
     }
 
+    /**
+     * The parser-spooled temp file while it still exists, or {@code null} when this upload has no
+     * on-disk form yet. Unlike {@link #filePath()}, asking must not create the file (in-memory
+     * uploads spool lazily in {@code filePath()}), so loaders can branch on it cheaply.
+     */
+    default Path spooledPath() {
+        return null;
+    }
+
     @Override
     default String fileName() {
         return getOriginalFilename();

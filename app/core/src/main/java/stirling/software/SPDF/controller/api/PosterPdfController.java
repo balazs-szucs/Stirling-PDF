@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -267,6 +268,9 @@ public class PosterPdfController {
                         new ZipOutputStream(
                                 new BufferedOutputStream(
                                         Files.newOutputStream(zipTempFile.getPath()), 262144))) {
+                    // Entries are already-compressed PDFs/images; deflating again costs far more
+                    // CPU than it saves in size.
+                    zipOut.setLevel(Deflater.NO_COMPRESSION);
                     zipOut.putNextEntry(new ZipEntry(filename + ".pdf"));
                     Files.copy(pdfTempFile.getPath(), zipOut);
                     zipOut.closeEntry();

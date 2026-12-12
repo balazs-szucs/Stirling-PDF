@@ -38,7 +38,7 @@ public class ColorSpaceConversionStrategy extends ReplaceAndInvertColorStrategy 
             Path tempInputFile = tempInput.getPath();
             Path tempOutputFile = tempOutput.getPath();
 
-            Files.write(tempInputFile, getFileInput().getBytes());
+            getFileInput().transferTo(tempInputFile);
 
             log.info("Starting CMYK color space conversion");
 

@@ -2,6 +2,8 @@ package stirling.software.SPDF.controller.api.security;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -91,12 +93,21 @@ public class ValidateComplianceController {
 
         String filename = resolveFilename(file.getOriginalFilename());
 
-        byte[] bytes;
+        byte[] bytes = null;
         List<PDFVerificationResult> results;
         try {
-            // Read once: the same bytes feed validation and the pass-through response.
-            bytes = file.getBytes();
-            results = veraPDFService.validatePDF(new ByteArrayInputStream(bytes));
+            java.nio.file.Path spooled = file.spooledPath();
+            if (spooled != null && Files.isRegularFile(spooled)) {
+                // Validate directly from the spooled upload; the bytes only
+                // materialize
+                // below, for the pass-through response of a compliant document.
+                try (InputStream in = Files.newInputStream(spooled)) {
+                    results = veraPDFService.validatePDF(in);
+                }
+            } else {
+                bytes = file.getBytes();
+                results = veraPDFService.validatePDF(new ByteArrayInputStream(bytes));
+            }
         } catch (ValidationException | ModelParsingException e) {
             // Typed, not a bare RuntimeException: an uncoded one is rendered as "an unexpected
             // error occurred", losing the sentence that says which document is unreadable.
@@ -120,7 +131,8 @@ public class ValidateComplianceController {
         }
         log.info("PDF/A compliance check passed for '{}'", filename);
 
-        return WebResponseUtils.bytesToWebResponse(bytes, filename);
+        return WebResponseUtils.bytesToWebResponse(
+                bytes != null ? bytes : file.getBytes(), filename);
     }
 
     // The pipeline names the next step's input from this filename, and matches the next step's

@@ -1,12 +1,14 @@
 package stirling.software.SPDF.controller.api.misc;
 
 import java.awt.image.BufferedImage;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -192,8 +194,13 @@ public class BlankPageController {
                             Filenames.toSimpleFileName(inputFile.getOriginalFilename()));
 
             TempFile tempOut = tempFileManager.createManagedTempFile(".zip");
-            try (OutputStream fos = Files.newOutputStream(tempOut.getFile().toPath());
+            try (OutputStream fos =
+                            new BufferedOutputStream(
+                                    Files.newOutputStream(tempOut.getFile().toPath()), 262144);
                     ZipOutputStream zos = new ZipOutputStream(fos)) {
+                // Entries are already-compressed PDFs/images; deflating again costs far more CPU
+                // than it saves in size.
+                zos.setLevel(Deflater.NO_COMPRESSION);
                 if (!nonBlankPages.isEmpty()) {
                     createZipEntry(zos, nonBlankPages, filename + ".pdf");
                 } else {

@@ -39,6 +39,8 @@ public class OrderedFilterChain implements Filter {
 
     @Inject @Any Instance<Filter> beans;
 
+    @Inject Instance<stirling.software.common.security.web.FilterChainProxy> securityProxy;
+
     private volatile List<Filter> ordered;
 
     List<Filter> filters() {
@@ -47,13 +49,22 @@ public class OrderedFilterChain implements Filter {
             synchronized (this) {
                 list = ordered;
                 if (list == null) {
+                    // Filters already inside a security chain must not run again here; when login
+                    // is disabled the chains do not contain them, so they still run (as before).
+                    java.util.Set<Filter> inSecurityChain =
+                            securityProxy.isResolvable()
+                                    ? securityProxy.get().containedFilters()
+                                    : java.util.Set.of();
                     list = new ArrayList<>();
                     // Only app filters: Quarkus registers its own Filter beans (metrics) itself
                     for (Instance.Handle<Filter> h : beans.handles()) {
                         Class<?> type = h.getBean().getBeanClass();
                         if (type.getName().startsWith("stirling.software.")
                                 && !OrderedFilterChain.class.isAssignableFrom(type)) {
-                            list.add(h.get());
+                            Filter filter = h.get();
+                            if (!inSecurityChain.contains(filter)) {
+                                list.add(filter);
+                            }
                         }
                     }
                     list.sort(Comparator.comparingInt(Ordered::of));

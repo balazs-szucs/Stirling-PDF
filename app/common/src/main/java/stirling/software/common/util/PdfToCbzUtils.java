@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -68,6 +69,9 @@ public class PdfToCbzUtils {
                     new ZipOutputStream(
                             new BufferedOutputStream(
                                     Files.newOutputStream(cbzTempFile.getPath()), 262144))) {
+                // Entries are already-compressed PDFs/images; deflating again costs far more CPU
+                // than it saves in size.
+                zipOut.setLevel(Deflater.NO_COMPRESSION);
 
                 int totalPages = document.getNumberOfPages();
 

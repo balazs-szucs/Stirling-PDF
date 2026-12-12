@@ -58,6 +58,10 @@ public class ValkeyRateLimitStore implements RateLimitStore {
                 builder.expirationAfterWrite(
                                 ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(
                                         Duration.ofHours(25)))
+                        // Default CAS retry is unbounded: a hot bucket can spin a request thread
+                        // against Valkey indefinitely. Bound it; the filter fails open on error,
+                        // and a daily quota is not a security control.
+                        .maxRetries(3)
                         .build();
     }
 

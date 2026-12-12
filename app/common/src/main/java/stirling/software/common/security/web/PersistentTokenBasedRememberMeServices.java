@@ -36,6 +36,7 @@ public class PersistentTokenBasedRememberMeServices implements RememberMeService
 
     private static final int SERIES_LENGTH = 16;
     private static final int TOKEN_LENGTH = 16;
+    private static final long ROTATION_THROTTLE_MS = 60_000;
 
     private final String key;
     private final UserDetailsService userDetailsService;
@@ -140,17 +141,27 @@ public class PersistentTokenBasedRememberMeServices implements RememberMeService
         if (token.getDate().getTime() + tokenValiditySeconds * 1000L < System.currentTimeMillis()) {
             throw new RememberMeAuthenticationException("Remember-me login has expired");
         }
-        PersistentRememberMeToken newToken =
-                new PersistentRememberMeToken(
-                        token.getUsername(), token.getSeries(), generateTokenData(), new Date());
-        try {
-            tokenRepository.updateToken(
-                    newToken.getSeries(), newToken.getTokenValue(), newToken.getDate());
-            addCookie(newToken, request, response);
-        } catch (RuntimeException e) {
-            log.error("Failed to update token: ", e);
-            throw new RememberMeAuthenticationException(
-                    "Autologin failed due to data access problem");
+        // Rotating on every auto-login costs a DB write + Set-Cookie on every session-less
+        // request. Within the grace window the presented token still equals the stored one, so
+        // skip the rotation; the stored date (shared across nodes) bounds the window, and the
+        // next rotation resumes theft detection.
+        if (token.getDate() == null
+                || System.currentTimeMillis() - token.getDate().getTime() >= ROTATION_THROTTLE_MS) {
+            PersistentRememberMeToken newToken =
+                    new PersistentRememberMeToken(
+                            token.getUsername(),
+                            token.getSeries(),
+                            generateTokenData(),
+                            new Date());
+            try {
+                tokenRepository.updateToken(
+                        newToken.getSeries(), newToken.getTokenValue(), newToken.getDate());
+                addCookie(newToken, request, response);
+            } catch (RuntimeException e) {
+                log.error("Failed to update token: ", e);
+                throw new RememberMeAuthenticationException(
+                        "Autologin failed due to data access problem");
+            }
         }
         return userDetailsService.loadUserByUsername(token.getUsername());
     }

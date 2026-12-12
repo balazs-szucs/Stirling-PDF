@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -115,6 +116,9 @@ public class SplitPDFController {
                         new ZipOutputStream(
                                 new BufferedOutputStream(
                                         Files.newOutputStream(outputTempFile.getPath()), 262144))) {
+                    // Entries are already-compressed PDFs/images; deflating again costs far more
+                    // CPU than it saves in size.
+                    zipOut.setLevel(Deflater.NO_COMPRESSION);
                     if (hasForm) {
                         // JPDFium's FPDF_ImportPagesByIndex drops the AcroForm dictionary, which
                         // breaks Fill Forms downstream. Fall back to the PDFBox load-and-remove
