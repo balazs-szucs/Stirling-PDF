@@ -53,9 +53,9 @@ import stirling.software.common.util.WebResponseUtils;
 import stirling.software.common.util.XmpUtils;
 import stirling.software.jpdfium.PdfDocument;
 import stirling.software.jpdfium.PdfMerge;
+import stirling.software.jpdfium.doc.ActionType;
 import stirling.software.jpdfium.doc.Bookmark;
 import stirling.software.jpdfium.doc.PdfBookmarkEditor;
-import stirling.software.jpdfium.doc.PdfBookmarkEditor.BookmarkTree;
 
 @GeneralApi
 @Slf4j
@@ -449,14 +449,14 @@ public class MergeController {
                 runningOffset += pageCounts[i];
             }
 
-            BookmarkTree combinedTree =
-                    buildCombinedBookmarkTree(files, pageOffsets, sourceBookmarks, generateToc);
+            List<Bookmark> combinedBookmarks =
+                    buildCombinedBookmarks(files, pageOffsets, sourceBookmarks, generateToc);
 
             try (PdfDocument merged = PdfMerge.merge(docs)) {
-                if (combinedTree.entries().isEmpty()) {
+                if (combinedBookmarks.isEmpty()) {
                     merged.save(outputPath);
                 } else {
-                    PdfBookmarkEditor.setBookmarks(merged, combinedTree, outputPath);
+                    PdfBookmarkEditor.setBookmarks(merged, combinedBookmarks, outputPath);
                 }
             }
         } catch (RuntimeException e) {
@@ -472,61 +472,59 @@ public class MergeController {
         return pageCounts;
     }
 
-    private BookmarkTree buildCombinedBookmarkTree(
+    /**
+     * Combined outline for the merged document, in page order: each source's bookmark tree with
+     * page targets remapped by that source's offset, preceded by a generated table-of-contents
+     * entry for the file when requested.
+     *
+     * <p>Hierarchy and non-page actions (URI, launch) are preserved as-is -- flattening them (the
+     * previous behaviour) destroyed the sources' outline structure, dropped URI items outright,
+     * and, with TOC generation on, emitted every generated entry before every source bookmark
+     * regardless of page order.
+     */
+    private List<Bookmark> buildCombinedBookmarks(
             MultipartFile[] files,
             int[] pageOffsets,
             List<List<Bookmark>> sourceBookmarks,
             boolean generateToc) {
-        BookmarkTree.Builder builder = BookmarkTree.builder();
-
-        if (generateToc) {
-            for (int i = 0; i < files.length; i++) {
+        List<Bookmark> combined = new ArrayList<>();
+        for (int i = 0; i < sourceBookmarks.size(); i++) {
+            if (generateToc) {
                 String filename = files[i].getOriginalFilename();
                 String title = GeneralUtils.removeExtension(filename);
                 if (title == null || title.isBlank()) {
                     title = "Document " + (i + 1);
                 }
-                builder.add(title, pageOffsets[i]);
+                combined.add(
+                        new Bookmark(
+                                title,
+                                pageOffsets[i],
+                                List.of(),
+                                ActionType.GOTO,
+                                java.util.Optional.empty(),
+                                java.util.Optional.empty()));
             }
-        }
-
-        for (int i = 0; i < sourceBookmarks.size(); i++) {
-            int offset = pageOffsets[i];
             for (Bookmark bm : sourceBookmarks.get(i)) {
-                addBookmarkFlat(builder, bm, offset);
+                combined.add(offsetBookmark(bm, pageOffsets[i]));
             }
         }
-
-        return builder.build();
+        return combined;
     }
 
-    private void addBookmarkFlat(BookmarkTree.Builder builder, Bookmark root, int offset) {
-        final int maxNodes = 100_000;
-        java.util.Deque<Bookmark> stack = new java.util.ArrayDeque<>();
-        java.util.Set<Bookmark> visited =
-                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        stack.push(root);
-        int processed = 0;
-        while (!stack.isEmpty() && processed < maxNodes) {
-            Bookmark bm = stack.pop();
-            if (!visited.add(bm)) {
-                continue;
-            }
-            processed++;
-            if (bm.isInternal() && bm.title() != null) {
-                builder.add(bm.title(), offset + bm.pageIndex());
-            }
-            if (bm.hasChildren()) {
-                List<Bookmark> children = bm.children();
-                for (int i = children.size() - 1; i >= 0; i--) {
-                    stack.push(children.get(i));
-                }
-            }
-        }
-        if (processed >= maxNodes) {
-            log.warn(
-                    "Source bookmark traversal hit {}-node cap; remaining bookmarks dropped",
-                    maxNodes);
-        }
+    private static Bookmark offsetBookmark(Bookmark bookmark, int offset) {
+        int pageIndex = bookmark.pageIndex() >= 0 ? bookmark.pageIndex() + offset : -1;
+        List<Bookmark> children =
+                bookmark.hasChildren()
+                        ? bookmark.children().stream()
+                                .map(child -> offsetBookmark(child, offset))
+                                .toList()
+                        : List.of();
+        return new Bookmark(
+                bookmark.title() == null ? "" : bookmark.title(),
+                pageIndex,
+                children,
+                bookmark.actionType(),
+                bookmark.uri(),
+                bookmark.filePath());
     }
 }

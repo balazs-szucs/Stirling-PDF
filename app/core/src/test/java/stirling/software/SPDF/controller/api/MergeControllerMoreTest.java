@@ -22,7 +22,10 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -287,6 +290,94 @@ class MergeControllerMoreTest {
                 PDDocumentOutline outline = result.getDocumentCatalog().getDocumentOutline();
                 assertThat(outline).isNotNull();
                 assertThat(outline.children().iterator().hasNext()).isTrue();
+            }
+        }
+
+        /** Two-page PDF with a parent/child outline pair and a URI outline item. */
+        private static MockMultipartFile outlinedPdf(String name, String prefix)
+                throws IOException {
+            try (PDDocument document = new PDDocument();
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                java.util.List<PDPage> pages = new java.util.ArrayList<>();
+                for (int i = 0; i < 2; i++) {
+                    PDPage page = new PDPage(PDRectangle.A4);
+                    document.addPage(page);
+                    pages.add(page);
+                    try (PDPageContentStream cs = new PDPageContentStream(document, page)) {
+                        cs.beginText();
+                        cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                        cs.newLineAtOffset(72, 720);
+                        cs.showText(prefix + " " + (i + 1));
+                        cs.endText();
+                    }
+                }
+                PDDocumentOutline outline = new PDDocumentOutline();
+                document.getDocumentCatalog().setDocumentOutline(outline);
+                PDOutlineItem one = new PDOutlineItem();
+                one.setTitle(prefix + "-one");
+                PDPageFitDestination oneDest = new PDPageFitDestination();
+                oneDest.setPage(pages.get(0));
+                one.setDestination(oneDest);
+                outline.addLast(one);
+                PDOutlineItem child = new PDOutlineItem();
+                child.setTitle(prefix + "-child");
+                PDPageFitDestination childDest = new PDPageFitDestination();
+                childDest.setPage(pages.get(1));
+                child.setDestination(childDest);
+                one.addLast(child);
+                PDOutlineItem ext = new PDOutlineItem();
+                ext.setTitle(prefix + "-ext");
+                PDActionURI uri = new PDActionURI();
+                uri.setURI("https://example.org/" + prefix.toLowerCase());
+                ext.setAction(uri);
+                outline.addLast(ext);
+                document.save(baos);
+                return new MockMultipartFile(
+                        "fileInput", name, MediaType.APPLICATION_PDF_VALUE, baos.toByteArray());
+            }
+        }
+
+        private static java.util.List<String> titles(Iterable<PDOutlineItem> items) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (PDOutlineItem item : items) {
+                out.add(item.getTitle());
+            }
+            return out;
+        }
+
+        @Test
+        @DisplayName("source outline hierarchy and URI items survive a merge (IT21)")
+        void mergePreservesOutlineHierarchyAndUri() throws Exception {
+            MockMultipartFile[] files = {outlinedPdf("a.pdf", "A"), outlinedPdf("b.pdf", "B")};
+            ResponseEntity<Resource> response =
+                    mergeController.mergePdfs(request(files, "orderProvided", false, false), null);
+            try (PDDocument result = readResponse(response)) {
+                PDDocumentOutline outline = result.getDocumentCatalog().getDocumentOutline();
+                assertThat(outline).isNotNull();
+                assertThat(titles(outline.children()))
+                        .containsExactly("A-one", "A-ext", "B-one", "B-ext");
+                PDOutlineItem aOne = outline.getFirstChild();
+                assertThat(titles(aOne.children())).containsExactly("A-child");
+                PDOutlineItem aExt = aOne.getNextSibling();
+                assertThat(aExt.getAction()).isInstanceOf(PDActionURI.class);
+                assertThat(((PDActionURI) aExt.getAction()).getURI())
+                        .isEqualTo("https://example.org/a");
+            }
+        }
+
+        @Test
+        @DisplayName("generated TOC entries interleave with source bookmarks in page order (IT21)")
+        void generateTocInterleavesWithSourceBookmarks() throws Exception {
+            MockMultipartFile[] files = {outlinedPdf("a.pdf", "A"), outlinedPdf("b.pdf", "B")};
+            ResponseEntity<Resource> response =
+                    mergeController.mergePdfs(request(files, "orderProvided", false, true), null);
+            try (PDDocument result = readResponse(response)) {
+                PDDocumentOutline outline = result.getDocumentCatalog().getDocumentOutline();
+                assertThat(outline).isNotNull();
+                assertThat(titles(outline.children()))
+                        .containsExactly("a", "A-one", "A-ext", "b", "B-one", "B-ext");
+                assertThat(titles(outline.getFirstChild().getNextSibling().children()))
+                        .containsExactly("A-child");
             }
         }
 
