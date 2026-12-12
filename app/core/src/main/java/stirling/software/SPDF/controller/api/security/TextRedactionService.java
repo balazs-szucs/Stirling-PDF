@@ -28,6 +28,7 @@ import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.ExceptionUtils.ToolFailedException;
 import stirling.software.jpdfium.PdfDocument;
 import stirling.software.jpdfium.exception.JPDFiumException;
+import stirling.software.jpdfium.model.SaveOptions;
 import stirling.software.jpdfium.redact.PdfRedactor;
 import stirling.software.jpdfium.redact.RedactOptions;
 import stirling.software.jpdfium.redact.RedactResult;
@@ -178,7 +179,7 @@ class TextRedactionService {
 
             try {
                 requireVerified(result.pageResults());
-                result.save(tempOut.toPath());
+                result.document().saveTo(tempOut.toPath(), SaveOptions.ephemeral());
             } finally {
                 if (result.document() != null) {
                     result.document().close();

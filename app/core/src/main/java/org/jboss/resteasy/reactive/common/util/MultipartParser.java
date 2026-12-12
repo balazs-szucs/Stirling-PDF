@@ -1,4 +1,4 @@
-// Copied from Quarkus resteasy-reactive-common 4.0.1 (Apache-2.0); drop when upstream is fixed.
+// Copied from Quarkus resteasy-reactive-common 4.0.2 (Apache-2.0); drop when upstream is fixed.
 // Change: entity() skips straight to the next possible boundary byte instead of one byte per loop.
 package org.jboss.resteasy.reactive.common.util;
 

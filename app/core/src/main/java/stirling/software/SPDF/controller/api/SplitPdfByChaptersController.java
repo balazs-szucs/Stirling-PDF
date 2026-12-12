@@ -1,5 +1,6 @@
 package stirling.software.SPDF.controller.api;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,6 +51,7 @@ import stirling.software.common.web.MultipartFile;
 import stirling.software.common.web.ResponseEntity;
 import stirling.software.jpdfium.PdfDocument;
 import stirling.software.jpdfium.PdfSplit;
+import stirling.software.jpdfium.model.SaveOptions;
 
 @stirling.software.common.web.FormOrQueryParams
 @jakarta.ws.rs.Path("/api/v1/general")
@@ -215,7 +217,9 @@ public class SplitPdfByChaptersController {
         String fileNumberFormatter = "%0" + (Integer.toString(bookmarks.size()).length()) + "d ";
         TempFile zipTempFile = new TempFile(tempFileManager, ".zip");
         try (ZipOutputStream zipOut =
-                new ZipOutputStream(Files.newOutputStream(zipTempFile.getPath()))) {
+                new ZipOutputStream(
+                        new BufferedOutputStream(
+                                Files.newOutputStream(zipTempFile.getPath()), 262144))) {
             if (hasForm) {
                 // JPDFium's FPDF_ImportPagesByIndex drops the AcroForm dictionary. For form
                 // PDFs, do the per-chapter extract via PDFBox so form fields survive the split.
@@ -267,7 +271,7 @@ public class SplitPdfByChaptersController {
         int to = range[1];
         try (TempFile splitTemp = new TempFile(tempFileManager, ".pdf")) {
             try (PdfDocument splitDoc = PdfSplit.extractPageRange(sourceDocument, from, to)) {
-                splitDoc.save(splitTemp.getPath());
+                splitDoc.saveTo(splitTemp.getPath(), SaveOptions.ephemeral());
             }
             Path finalPath = splitTemp.getPath();
             TempFile metaTemp = null;

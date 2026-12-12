@@ -37,8 +37,14 @@ public class OnnxFormDetector implements UnloadableModel {
     private final FormDetectionModelManager manager;
 
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
-    private final Semaphore concurrency =
-            new Semaphore(Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
+    // Bound permits x intra-op threads to roughly the core count: with both at
+    // cores/2, concurrent inferences could spawn (cores/2)^2 native threads.
+    private static final int CONCURRENCY_PERMITS =
+            Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+    private static final int INTRA_OP_THREADS =
+            Math.max(1, Runtime.getRuntime().availableProcessors() / CONCURRENCY_PERMITS);
+
+    private final Semaphore concurrency = new Semaphore(CONCURRENCY_PERMITS);
 
     private volatile OrtSession session;
     private volatile String loadedModelId;
@@ -136,13 +142,16 @@ public class OnnxFormDetector implements UnloadableModel {
                 OrtEnvironment env = OrtEnvironment.getEnvironment();
                 OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
                 try {
-                    opts.setIntraOpNumThreads(
-                            Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
+                    opts.setIntraOpNumThreads(INTRA_OP_THREADS);
                 } catch (OrtException ignored) {
                     // best-effort tuning
                 }
                 closeSession();
-                session = env.createSession(file.toString(), opts);
+                try {
+                    session = env.createSession(file.toString(), opts);
+                } finally {
+                    opts.close();
+                }
                 inputName = session.getInputNames().iterator().next();
                 loadedModelId = activeId;
                 log.info("Loaded ONNX session for Auto Form Detection model '{}'", activeId);

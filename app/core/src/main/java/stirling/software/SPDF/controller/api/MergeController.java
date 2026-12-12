@@ -58,6 +58,7 @@ import stirling.software.jpdfium.PdfMerge;
 import stirling.software.jpdfium.doc.Bookmark;
 import stirling.software.jpdfium.doc.PdfBookmarkEditor;
 import stirling.software.jpdfium.doc.PdfBookmarkEditor.BookmarkTree;
+import stirling.software.jpdfium.model.SaveOptions;
 
 @stirling.software.common.web.FormOrQueryParams
 @jakarta.ws.rs.Path("/api/v1/general")
@@ -439,7 +440,7 @@ public class MergeController {
             throws IOException {
         if (inputPaths.isEmpty()) {
             try (PdfDocument empty = PdfDocument.open(new byte[0])) {
-                empty.save(outputPath);
+                empty.saveTo(outputPath, SaveOptions.ephemeral());
             } catch (Exception ignored) {
                 Files.write(outputPath, new byte[0]);
             }
@@ -467,7 +468,7 @@ public class MergeController {
 
             try (PdfDocument merged = PdfMerge.merge(docs)) {
                 if (combinedTree.entries().isEmpty()) {
-                    merged.save(outputPath);
+                    merged.saveTo(outputPath, SaveOptions.ephemeral());
                 } else {
                     PdfBookmarkEditor.setBookmarks(merged, combinedTree, outputPath);
                 }

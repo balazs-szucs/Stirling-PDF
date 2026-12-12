@@ -4,6 +4,7 @@ import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.awt.image.RenderedImage;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -128,7 +129,9 @@ public class ExtractImagesController {
 
         TempFile zipFile = new TempFile(tempFileManager, ".zip");
         try (ZipOutputStream zipStream =
-                        new ZipOutputStream(Files.newOutputStream(zipFile.getPath()));
+                        new ZipOutputStream(
+                                new BufferedOutputStream(
+                                        Files.newOutputStream(zipFile.getPath()), 262144));
                 PDDocument pdfDoc = pdfDocumentFactory.load(file)) {
 
             zipStream.setLevel(Deflater.BEST_COMPRESSION);

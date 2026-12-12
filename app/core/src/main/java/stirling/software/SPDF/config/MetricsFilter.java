@@ -1,6 +1,7 @@
 package stirling.software.SPDF.config;
 
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -22,7 +23,13 @@ import stirling.software.common.web.mvc.HandlerMapping;
 @RequiredArgsConstructor
 public class MetricsFilter extends OncePerRequestFilter {
 
+    // Session-tagged meters are never evicted by Micrometer, so unbounded distinct
+    // sessions would grow the registry (and every Prometheus scrape) without limit.
+    // Cap distinct session meters; overflow requests fold into one shared counter.
+    private static final int MAX_SESSION_COUNTERS = 10_000;
+
     private final MeterRegistry meterRegistry;
+    private final ConcurrentHashMap<String, Counter> counters = new ConcurrentHashMap<>();
 
     @Override
     protected void doFilterInternal(
@@ -42,13 +49,26 @@ public class MetricsFilter extends OncePerRequestFilter {
             if (uri != null) {
                 HttpSession session = request.getSession(false);
                 String sessionId = (session != null) ? session.getId() : "no-session";
-                Counter counter =
-                        Counter.builder("http.requests")
-                                .tag("session", sessionId)
-                                .tag("method", request.getMethod())
-                                .tag("uri", uri)
-                                .register(meterRegistry);
-
+                String method = request.getMethod();
+                String key = method + "\n" + uri + "\n" + sessionId;
+                Counter counter = counters.get(key);
+                if (counter == null && counters.size() >= MAX_SESSION_COUNTERS) {
+                    sessionId = "overflow";
+                    key = method + "\n" + uri + "\n" + sessionId;
+                    counter = counters.get(key);
+                }
+                if (counter == null) {
+                    String effectiveSession = sessionId;
+                    counter =
+                            counters.computeIfAbsent(
+                                    key,
+                                    k ->
+                                            Counter.builder("http.requests")
+                                                    .tag("session", effectiveSession)
+                                                    .tag("method", method)
+                                                    .tag("uri", uri)
+                                                    .register(meterRegistry));
+                }
                 counter.increment();
             }
         }

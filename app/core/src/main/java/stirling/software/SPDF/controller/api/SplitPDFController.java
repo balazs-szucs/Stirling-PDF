@@ -1,5 +1,6 @@
 package stirling.software.SPDF.controller.api;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +45,7 @@ import stirling.software.common.web.MultipartFile;
 import stirling.software.common.web.ResponseEntity;
 import stirling.software.jpdfium.PdfDocument;
 import stirling.software.jpdfium.PdfSplit;
+import stirling.software.jpdfium.model.SaveOptions;
 
 @stirling.software.common.web.FormOrQueryParams
 @jakarta.ws.rs.Path("/api/v1/general")
@@ -110,7 +112,9 @@ public class SplitPDFController {
 
                 String baseFilename = GeneralUtils.removeExtension(file.getOriginalFilename());
                 try (ZipOutputStream zipOut =
-                        new ZipOutputStream(Files.newOutputStream(outputTempFile.getPath()))) {
+                        new ZipOutputStream(
+                                new BufferedOutputStream(
+                                        Files.newOutputStream(outputTempFile.getPath()), 262144))) {
                     if (hasForm) {
                         // JPDFium's FPDF_ImportPagesByIndex drops the AcroForm dictionary, which
                         // breaks Fill Forms downstream. Fall back to the PDFBox load-and-remove
@@ -144,7 +148,7 @@ public class SplitPDFController {
                 try (TempFile splitTemp = new TempFile(tempFileManager, ".pdf")) {
                     try (PdfDocument splitDoc =
                             PdfSplit.extractPageRange(sourceDoc, previousPageNumber, splitPoint)) {
-                        splitDoc.save(splitTemp.getPath());
+                        splitDoc.saveTo(splitTemp.getPath(), SaveOptions.ephemeral());
                     }
                     writeEntry(zipOut, baseFilename, splitIndex + 1, splitTemp.getPath());
                 }

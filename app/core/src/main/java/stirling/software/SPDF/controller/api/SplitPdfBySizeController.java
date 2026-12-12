@@ -1,5 +1,6 @@
 package stirling.software.SPDF.controller.api;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +45,7 @@ import stirling.software.common.web.MultipartFile;
 import stirling.software.common.web.ResponseEntity;
 import stirling.software.jpdfium.PdfDocument;
 import stirling.software.jpdfium.PdfSplit;
+import stirling.software.jpdfium.model.SaveOptions;
 
 @stirling.software.common.web.FormOrQueryParams
 @jakarta.ws.rs.Path("/api/v1/general")
@@ -93,7 +95,10 @@ public class SplitPdfBySizeController {
         try {
             try (TempFile sourceTempFile = new TempFile(tempFileManager, ".pdf");
                     ZipOutputStream zipOut =
-                            new ZipOutputStream(Files.newOutputStream(zipTempFile.getPath()))) {
+                            new ZipOutputStream(
+                                    new BufferedOutputStream(
+                                            Files.newOutputStream(zipTempFile.getPath()),
+                                            262144))) {
                 try (InputStream in = file.getInputStream()) {
                     Files.copy(in, sourceTempFile.getPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
@@ -209,7 +214,7 @@ public class SplitPdfBySizeController {
         int from = range[0];
         int to = range[range.length - 1];
         try (PdfDocument split = PdfSplit.extractPageRange(sourceDoc, from, to)) {
-            split.save(outputPath);
+            split.saveTo(outputPath, SaveOptions.ephemeral());
         }
     }
 
@@ -273,7 +278,7 @@ public class SplitPdfBySizeController {
     private long saveRange(PdfDocument sourceDoc, int from, int to, File output)
             throws IOException {
         try (PdfDocument split = PdfSplit.extractPageRange(sourceDoc, from, to)) {
-            split.save(output.toPath());
+            split.saveTo(output.toPath(), SaveOptions.ephemeral());
         }
         return output.length();
     }

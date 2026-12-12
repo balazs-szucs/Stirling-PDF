@@ -1,6 +1,7 @@
 package stirling.software.SPDF.controller.api.misc;
 
 import java.awt.image.BufferedImage;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -224,7 +225,9 @@ public class OCRController {
 
                 tempZipFile = new TempFile(tempFileManager, ".zip");
                 try (ZipOutputStream zipOut =
-                        new ZipOutputStream(Files.newOutputStream(tempZipFile.getPath()))) {
+                        new ZipOutputStream(
+                                new BufferedOutputStream(
+                                        Files.newOutputStream(tempZipFile.getPath()), 262144))) {
 
                     // Add PDF file to the zip
                     ZipEntry pdfEntry = new ZipEntry(outputFilename);

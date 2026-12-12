@@ -26,7 +26,9 @@ dependencies {
     api 'io.quarkus:quarkus-jdbc-postgresql'
     // OIDC login and JWT handling run in the servlet security chain, not Quarkus HTTP auth.
     api 'com.nimbusds:oauth2-oidc-sdk:11.38.2'
-    api 'io.quarkus:quarkus-mailer'
+    // Mail goes through the hand-copied JavaMailSenderImpl (jakarta.mail only); the
+    // quarkus-mailer extension (Qute + SimpleJavaMail) is unused, so depend on Angus directly.
+    api 'org.eclipse.angus:angus-mail'
     // Valkey backplane talks to Lettuce directly; commons-pool2 backs the optional connection pool.
     implementation 'io.lettuce:lettuce-core:7.5.2.RELEASE'
     implementation 'org.apache.commons:commons-pool2:2.13.1'

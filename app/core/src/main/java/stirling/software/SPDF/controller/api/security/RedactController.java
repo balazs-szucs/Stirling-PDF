@@ -51,6 +51,7 @@ import stirling.software.common.web.MediaType;
 import stirling.software.common.web.MultipartFile;
 import stirling.software.common.web.ResponseEntity;
 import stirling.software.jpdfium.PdfDocument;
+import stirling.software.jpdfium.model.SaveOptions;
 import stirling.software.jpdfium.redact.PdfRedactor;
 import stirling.software.jpdfium.redact.RedactOptions;
 import stirling.software.jpdfium.redact.RedactResult;
@@ -261,7 +262,8 @@ public class RedactController {
                     }
                     try {
                         TextRedactionService.requireVerified(result.pageResults());
-                        result.save(tempOutput.getFile().toPath());
+                        result.document()
+                                .saveTo(tempOutput.getFile().toPath(), SaveOptions.ephemeral());
                         log.info(
                                 "JPDFium auto-redact: {} matches processed into {}",
                                 result.totalMatches(),
