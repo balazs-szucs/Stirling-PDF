@@ -376,7 +376,7 @@ class WebMvcConfigTest {
         }
 
         @Test
-        @DisplayName("default branch allows all origins when nothing configured")
+        @DisplayName("default branch allows loopback/desktop origins only when nothing configured")
         void defaultBranchAllowsAll() {
             when(applicationProperties.getSystem()).thenReturn(system);
             when(system.getCorsAllowedOrigins()).thenReturn(List.of());

@@ -143,15 +143,19 @@ class SecurityConfigurationTest {
         }
 
         @Test
-        @DisplayName("corsConfigurationSource defaults to wildcard when nothing configured")
+        @DisplayName("corsConfigurationSource defaults to loopback/desktop only, never wildcard")
         void corsDefaultsToWildcard() {
             CorsConfigurationSource source = newConfig(true).corsConfigurationSource();
             assertThat(source).isInstanceOf(UrlBasedCorsConfigurationSource.class);
 
             CorsConfiguration cfg = configFor(source);
-            assertThat(cfg.getAllowedOriginPatterns()).containsExactly("*");
+            assertThat(cfg.getAllowedOriginPatterns())
+                    .doesNotContain("*")
+                    .contains("http://localhost:[*]", "tauri://localhost");
             assertThat(cfg.getAllowCredentials()).isTrue();
             assertThat(cfg.getAllowedMethods()).contains("OPTIONS");
+            assertThat(cfg.checkOrigin("https://evil.example")).isNull();
+            assertThat(cfg.checkOrigin("http://localhost:5173")).isEqualTo("http://localhost:5173");
         }
 
         @Test
@@ -162,7 +166,10 @@ class SecurityConfigurationTest {
                     .setCorsAllowedOrigins(List.of("https://app.example.com"));
 
             CorsConfiguration cfg = configFor(newConfig(true).corsConfigurationSource());
-            assertThat(cfg.getAllowedOriginPatterns()).containsExactly("https://app.example.com");
+            assertThat(cfg.getAllowedOriginPatterns())
+                    .contains("https://app.example.com", "tauri://localhost")
+                    .doesNotContain("*");
+            assertThat(cfg.checkOrigin("https://other.example")).isNull();
         }
 
         @Test

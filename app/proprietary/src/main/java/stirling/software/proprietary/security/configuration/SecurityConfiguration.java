@@ -168,16 +168,38 @@ public class SecurityConfiguration {
 
         CorsConfiguration cfg = new CorsConfiguration();
         if (configuredOrigins != null && !configuredOrigins.isEmpty()) {
-            cfg.setAllowedOriginPatterns(configuredOrigins);
+            List<String> origins = new java.util.ArrayList<>(configuredOrigins);
+            // The desktop app's webview origins can never be presented by a browser, so they are
+            // safe to allow alongside the operator's list (mirrors WebMvcConfig/SaaS).
+            for (String desktopOrigin :
+                    List.of(
+                            "tauri://localhost",
+                            "http://tauri.localhost",
+                            "https://tauri.localhost")) {
+                if (!origins.contains(desktopOrigin)) {
+                    origins.add(desktopOrigin);
+                }
+            }
+            cfg.setAllowedOriginPatterns(origins);
             log.debug(
-                    "CORS configured with allowed origin patterns from settings.yml: {}",
-                    configuredOrigins);
+                    "CORS configured with allowed origin patterns from settings.yml: {}", origins);
         } else {
-            // Default to allowing all origins when nothing is configured
-            cfg.setAllowedOriginPatterns(List.of("*"));
+            // Fail closed: a credentialed wildcard lets any website call this API from a victim's
+            // browser. Loopback origins can only be served from this machine, and the bundled
+            // frontend is same-origin in production, so nothing legitimate needs a wildcard.
+            cfg.setAllowedOriginPatterns(
+                    List.of(
+                            "http://localhost:[*]",
+                            "https://localhost:[*]",
+                            "http://127.0.0.1:[*]",
+                            "https://127.0.0.1:[*]",
+                            "tauri://localhost",
+                            "http://tauri.localhost",
+                            "https://tauri.localhost"));
             log.info(
                     "No CORS allowed origins configured in settings.yml"
-                            + " (system.corsAllowedOrigins); allowing all origins.");
+                            + " (system.corsAllowedOrigins); allowing loopback and desktop-app"
+                            + " origins only. Set system.corsAllowedOrigins to allow more.");
         }
 
         // Explicitly configure supported HTTP methods (include OPTIONS for preflight)

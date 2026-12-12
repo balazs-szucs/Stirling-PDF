@@ -439,12 +439,22 @@ public class WebMvcConfig implements WebMvcConfigurer {
                     .allowCredentials(true)
                     .maxAge(3600);
         } else {
-            // Default to allowing all origins when nothing is configured
+            // Fail closed: a credentialed wildcard lets any website call this API from a victim's
+            // browser. Loopback origins can only be served from this machine, and the bundled
+            // frontend is same-origin in production, so nothing legitimate needs a wildcard.
             logger.debug(
                     "No CORS allowed origins configured in settings.yml"
-                            + " (system.corsAllowedOrigins); WebMvcConfig allowing all origins.");
+                            + " (system.corsAllowedOrigins); allowing loopback and desktop-app"
+                            + " origins only.");
             registry.addMapping("/**")
-                    .allowedOriginPatterns("*")
+                    .allowedOriginPatterns(
+                            "http://localhost:[*]",
+                            "https://localhost:[*]",
+                            "http://127.0.0.1:[*]",
+                            "https://127.0.0.1:[*]",
+                            "tauri://localhost",
+                            "http://tauri.localhost",
+                            "https://tauri.localhost")
                     .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     .allowedHeaders(
                             "Authorization",
