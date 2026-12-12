@@ -115,8 +115,8 @@ public class AuthController {
             String username = request.getUsername().trim();
             String ip = httpRequest.getRemoteAddr();
 
-            // Check if account is blocked due to too many failed attempts
-            if (loginAttemptService.isBlocked(username)) {
+            // Check if account is blocked due to too many failed attempts from this source
+            if (loginAttemptService.isBlocked(username, ip)) {
                 log.warn("Blocked account login attempt for user: {} from IP: {}", username, ip);
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("error", "Account is locked due to too many failed attempts"));
@@ -129,7 +129,7 @@ public class AuthController {
 
             if (!userService.isPasswordCorrect(user, request.getPassword())) {
                 log.warn("Invalid password for user: {} from IP: {}", username, ip);
-                loginAttemptService.loginFailed(username);
+                loginAttemptService.loginFailed(username, ip);
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("error", "Invalid username or password"));
             }
@@ -163,7 +163,7 @@ public class AuthController {
                 Long timeStep = totpService.getValidTimeStep(secret, code);
                 if (timeStep == null) {
                     log.warn("Invalid MFA code for user: {} from IP: {}", username, ip);
-                    loginAttemptService.loginFailed(username);
+                    loginAttemptService.loginFailed(username, ip);
                     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                             .body(
                                     Map.of(
@@ -172,7 +172,7 @@ public class AuthController {
                 }
                 if (!mfaService.markTotpStepUsed(user, timeStep)) {
                     log.warn("Replay MFA code detected for user: {} from IP: {}", username, ip);
-                    loginAttemptService.loginFailed(username);
+                    loginAttemptService.loginFailed(username, ip);
                     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                             .body(
                                     Map.of(
@@ -215,7 +215,7 @@ public class AuthController {
             }
 
             // Record successful login
-            loginAttemptService.loginSucceeded(username);
+            loginAttemptService.loginSucceeded(username, ip);
             log.info(
                     "Login successful for user: {} from IP: {} (desktop: {})",
                     username,
@@ -235,13 +235,13 @@ public class AuthController {
         } catch (UsernameNotFoundException e) {
             String username = request.getUsername();
             log.warn("User not found: {}", username);
-            loginAttemptService.loginFailed(username);
+            loginAttemptService.loginFailed(username, httpRequest.getRemoteAddr());
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Invalid username or password"));
         } catch (AuthenticationException e) {
             String username = request.getUsername();
             log.error("Authentication failed for user: {}", username, e);
-            loginAttemptService.loginFailed(username);
+            loginAttemptService.loginFailed(username, httpRequest.getRemoteAddr());
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Invalid credentials"));
         } catch (Exception e) {

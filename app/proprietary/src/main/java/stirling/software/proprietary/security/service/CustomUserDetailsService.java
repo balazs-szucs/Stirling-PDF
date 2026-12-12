@@ -7,6 +7,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import lombok.RequiredArgsConstructor;
 
@@ -35,7 +37,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                                         new UsernameNotFoundException(
                                                 "No user found with username: " + username));
 
-        if (loginAttemptService.isBlocked(username)) {
+        if (loginAttemptService.isBlocked(username, currentClientIp())) {
             throw new LockedException(
                     "Your account has been locked due to too many failed login attempts.");
         }
@@ -59,6 +61,17 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
 
         return user;
+    }
+
+    /**
+     * Remote address of the in-flight servlet request, so lockout checks use the same IP-scoped key
+     * the failure/success handlers record. Null outside a web request (username-only key).
+     */
+    private static String currentClientIp() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            return attrs.getRequest().getRemoteAddr();
+        }
+        return null;
     }
 
     /**

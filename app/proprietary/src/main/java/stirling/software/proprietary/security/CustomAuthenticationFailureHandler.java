@@ -66,9 +66,10 @@ public class CustomAuthenticationFailureHandler extends SimpleUrlAuthenticationF
             log.info(
                     "Remaining attempts for user {}: {}",
                     username,
-                    loginAttemptService.getRemainingAttempts(username));
-            loginAttemptService.loginFailed(username);
-            if (loginAttemptService.isBlocked(username) || exception instanceof LockedException) {
+                    loginAttemptService.getRemainingAttempts(username, ip));
+            loginAttemptService.loginFailed(username, ip);
+            if (loginAttemptService.isBlocked(username, ip)
+                    || exception instanceof LockedException) {
                 getRedirectStrategy().sendRedirect(request, response, "/login?error=locked");
                 return;
             }

@@ -1,6 +1,8 @@
 package stirling.software.proprietary.security.controller.api;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -180,7 +182,7 @@ class AuthControllerMoreTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error").value("Invalid username or password"));
 
-            verify(loginAttemptService).loginFailed("user@example.com");
+            verify(loginAttemptService).loginFailed(eq("user@example.com"), anyString());
         }
     }
 
@@ -226,7 +228,7 @@ class AuthControllerMoreTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error").value("invalid_mfa_code"));
 
-            verify(loginAttemptService).loginFailed("user@example.com");
+            verify(loginAttemptService).loginFailed(eq("user@example.com"), anyString());
         }
 
         @Test

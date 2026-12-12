@@ -1,6 +1,7 @@
 package stirling.software.proprietary.security.controller.api;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -122,7 +123,7 @@ class AuthControllerLoginTest {
     @Test
     void loginBlockedAccountReturnsUnauthorized() throws Exception {
         UsernameAndPassMfa payload = buildPayload(null);
-        when(loginAttemptService.isBlocked("user@example.com")).thenReturn(true);
+        when(loginAttemptService.isBlocked(eq("user@example.com"), anyString())).thenReturn(true);
 
         mockMvc.perform(
                         post("/api/v1/auth/login")
@@ -133,7 +134,7 @@ class AuthControllerLoginTest {
                         jsonPath("$.error")
                                 .value("Account is locked due to too many failed attempts"));
 
-        verify(loginAttemptService, never()).loginSucceeded(any());
+        verify(loginAttemptService, never()).loginSucceeded(anyString(), anyString());
     }
 
     @Test
@@ -151,7 +152,7 @@ class AuthControllerLoginTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("mfa_required"));
 
-        verify(loginAttemptService, never()).loginSucceeded(any());
+        verify(loginAttemptService, never()).loginSucceeded(anyString(), anyString());
     }
 
     @Test
@@ -168,7 +169,7 @@ class AuthControllerLoginTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error").value("Invalid username or password"));
 
-        verify(loginAttemptService).loginFailed("user@example.com");
+        verify(loginAttemptService).loginFailed(eq("user@example.com"), anyString());
     }
 
     @Test
@@ -190,7 +191,7 @@ class AuthControllerLoginTest {
                 .andExpect(jsonPath("$.user.username").value("user@example.com"))
                 .andExpect(jsonPath("$.user.loginLandingView").value("editor"));
 
-        verify(loginAttemptService).loginSucceeded("user@example.com");
+        verify(loginAttemptService).loginSucceeded(eq("user@example.com"), anyString());
     }
 
     @Test

@@ -51,7 +51,7 @@ public class CustomAuthenticationSuccessHandler
             getRedirectStrategy().sendRedirect(request, response, "/logout?userIsDisabled=true");
             return;
         }
-        loginAttemptService.loginSucceeded(userName);
+        loginAttemptService.loginSucceeded(userName, request.getRemoteAddr());
 
         if (jwtService.isJwtEnabled()) {
             String jwt =

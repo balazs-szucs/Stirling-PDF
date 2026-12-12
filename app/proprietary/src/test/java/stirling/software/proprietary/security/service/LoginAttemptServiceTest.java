@@ -378,4 +378,121 @@ class LoginAttemptServiceTest {
 
         assertTrue(result.isEmpty(), "Should return empty list when no users exceed MAX_ATTEMPT");
     }
+
+    // --- Lockout counting, IP scoping, bounded cache (spdf3) ---
+
+    private LoginAttemptService configuredService() throws Exception {
+        LoginAttemptService svc = (LoginAttemptService) constructLoginAttemptService();
+        setPrivateBoolean(svc, "isBlockedEnabled", true);
+        setPrivate(svc, "MAX_ATTEMPT", 5);
+        setPrivate(
+                svc, "ATTEMPT_INCREMENT_TIME", java.util.concurrent.TimeUnit.MINUTES.toMillis(120));
+        setPrivate(svc, "attemptsCache", new ConcurrentHashMap<String, AttemptCounter>());
+        return svc;
+    }
+
+    private static ConcurrentHashMap<String, AttemptCounter> cacheOf(LoginAttemptService svc)
+            throws Exception {
+        Field f = LoginAttemptService.class.getDeclaredField("attemptsCache");
+        f.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        ConcurrentHashMap<String, AttemptCounter> cache =
+                (ConcurrentHashMap<String, AttemptCounter>) f.get(svc);
+        return cache;
+    }
+
+    @Test
+    @DisplayName("loginFailed(): first failure counts, lock engages on the MAX_ATTEMPT-th failure")
+    void firstFailureCountsAndLocksOnMaxAttempt() throws Exception {
+        LoginAttemptService svc = configuredService();
+
+        for (int i = 0; i < 4; i++) {
+            svc.loginFailed("victim", "10.0.0.1");
+        }
+        assertFalse(svc.isBlocked("victim", "10.0.0.1"), "4 failures must not lock (max=5)");
+        assertEquals(1, svc.getRemainingAttempts("victim", "10.0.0.1"));
+
+        svc.loginFailed("victim", "10.0.0.1");
+        assertTrue(svc.isBlocked("victim", "10.0.0.1"), "5th failure must lock");
+        assertEquals(0, svc.getRemainingAttempts("victim", "10.0.0.1"));
+    }
+
+    @Test
+    @DisplayName("IP-scoped lockout does not lock the same username from another IP")
+    void ipScopedLockoutIsolatesOtherSources() throws Exception {
+        LoginAttemptService svc = configuredService();
+
+        for (int i = 0; i < 5; i++) {
+            svc.loginFailed("Victim", "10.0.0.1");
+        }
+
+        assertTrue(svc.isBlocked("victim", "10.0.0.1"));
+        assertFalse(svc.isBlocked("victim", "10.0.0.2"), "other source must not be locked");
+        assertFalse(svc.isBlocked("victim"), "username-only keyspace must not be locked");
+        assertEquals(5, svc.getRemainingAttempts("victim", "10.0.0.2"));
+    }
+
+    @Test
+    @DisplayName("getAllBlockedUsers strips the IP scope and de-duplicates usernames")
+    void blockedUsersStripIpScope() throws Exception {
+        LoginAttemptService svc = configuredService();
+
+        for (int i = 0; i < 5; i++) {
+            svc.loginFailed("victim", "10.0.0.1");
+            svc.loginFailed("victim", "10.0.0.2");
+        }
+
+        assertEquals(List.of("victim"), svc.getAllBlockedUsers());
+    }
+
+    @Test
+    @DisplayName("resetAttempts removes every IP variant of the username")
+    void resetAttemptsRemovesAllVariants() throws Exception {
+        LoginAttemptService svc = configuredService();
+
+        for (int i = 0; i < 5; i++) {
+            svc.loginFailed("victim", "10.0.0.1");
+        }
+        assertTrue(svc.isBlocked("victim", "10.0.0.1"));
+
+        svc.resetAttempts("Victim");
+
+        assertFalse(svc.isBlocked("victim", "10.0.0.1"));
+        assertTrue(cacheOf(svc).isEmpty());
+    }
+
+    @Test
+    @DisplayName("expired counters no longer block and are evicted lazily")
+    void expiredCounterNoLongerBlocks() throws Exception {
+        LoginAttemptService svc = configuredService();
+
+        for (int i = 0; i < 5; i++) {
+            svc.loginFailed("victim", "10.0.0.1");
+        }
+        AttemptCounter counter = cacheOf(svc).get("10.0.0.1|victim");
+        assertNotNull(counter);
+        Field last = AttemptCounter.class.getDeclaredField("lastAttemptTime");
+        last.setAccessible(true);
+        last.setLong(
+                counter,
+                System.currentTimeMillis() - java.util.concurrent.TimeUnit.MINUTES.toMillis(121));
+
+        assertFalse(svc.isBlocked("victim", "10.0.0.1"));
+        assertEquals(5, svc.getRemainingAttempts("victim", "10.0.0.1"));
+        assertTrue(cacheOf(svc).isEmpty(), "expired counter should be evicted on access");
+    }
+
+    @Test
+    @DisplayName("attempt cache is bounded under attacker-chosen usernames")
+    void attemptCacheIsBounded() throws Exception {
+        LoginAttemptService svc = configuredService();
+        int cap = LoginAttemptService.MAX_TRACKED_ATTEMPTS;
+
+        for (int i = 0; i < cap + 5; i++) {
+            svc.loginFailed("attacker-user-" + i, "10.9.9.9");
+        }
+
+        assertTrue(
+                cacheOf(svc).size() <= cap, "cache must stay bounded, was " + cacheOf(svc).size());
+    }
 }
