@@ -453,6 +453,31 @@ host load ~170: compilation starved, heap verification never ran, no creator nam
 Build 28 drops `-H:+PrintClassInitialization` (105k lines of log volume that itself slows
 the builder) and sets `-H:DeadlockWatchdogInterval=3600`.
 
+**Builds 28–30 (same wall):** 28 reached heap verification in 19 minutes and died on the
+original `closeLock` error; verifier warnings show `FontManagerFactory.instance` /
+`X11FontManager` statics being scanned despite package runtime-init. 29 flipped
+`FontManagerFactory` from build-time-init to the `quarkus-awt` package set
+(`sun.font,sun.awt,java.awt,sun.java2d` runtime-init): identical failure, AWT statics
+still scanned. 30 added `-H:TraceClassInitialization` for the six suspect classes: no
+firings at all (their `<clinit>`s never execute in the builder), and
+`--trace-object-instantiation` stayed silent throughout — the instance enters the heap
+without class initialization (analysis-created constant or constructor-only paths), so
+init-policy flags cannot defer it. Build 31 tries the canonical extension route
+(`quarkus-awt` + `quarkus-pdfbox`, property-gated) instead of more CLI flags.
+
+**Builds 31–36 (extensions route, stopped):** `-PstirlingNativeExtensions` adds
+`quarkus-awt` + `quarkus-pdfbox:4.0.0` (off by default; JVM jar unchanged). The
+`closeLock` wall disappeared; instead the heap scan names one runtime-init class per
+build whose instance analysis embedded as a constant (Batik CSS opacity, officeconvert
+`FontResolver`/`SubstituteGlyphs`, POI draw hints): `GlyphList`, `AlphaComposite`,
+`Cursor`, `Drawable$DrawableHint`, `FontRenderContext`, `java.awt.Font` were cleared in
+sequence by exact `--initialize-at-build-time` overrides; build 36 surfaced
+`java.awt.geom.AffineTransform` next. Each is a safe immutable value type and iterations
+cost ~1–4 minutes, but the tail (more AWT/Batik/POI constants) is unbounded from here.
+Stopped at 36: finishing the spike means harvesting the remaining constants into
+in-repo `META-INF/native-image` config (not CLI flags) and enabling the extensions in
+the desktop task — a deliberate follow-up, not more blind iterations. No binary linked.
+
 **Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
 Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
 Stirling static-state holders, commons-compress Zstd×2, JJWT Randoms, POI
