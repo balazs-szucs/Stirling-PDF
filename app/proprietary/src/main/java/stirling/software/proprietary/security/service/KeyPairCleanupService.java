@@ -11,7 +11,6 @@ import java.util.Optional;
 import io.quarkus.runtime.Startup;
 import io.quarkus.scheduler.Scheduled;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -51,14 +50,13 @@ public class KeyPairCleanupService {
     }
 
     @Transactional
-    @PostConstruct
     @Scheduled(every = "24h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void cleanup() {
         if (!jwtProperties.isEnableKeyCleanup() || !keyPersistenceService.isKeystoreEnabled()) {
             return;
         }
-        // A lock-backend error must never fail this @PostConstruct/scheduled run: degrade to
-        // "skip this cycle" so a transient Valkey blip can't stop a node from booting.
+        // A lock-backend error must not fail this scheduled run: degrade to
+        // "skip this cycle" instead of propagating into the scheduler.
         Optional<LockHandle> lock;
         try {
             lock = distributedLock.tryAcquire(CLEANUP_LOCK, LOCK_LEASE);

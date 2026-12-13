@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.jar.JarEntry;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,55 +41,85 @@ public final class StaticResourceServer {
         this.handlers = List.copyOf(handlers);
     }
 
-    /** A resolved file: where it came from, plus its encoded sibling if one was picked. */
-    record Found(URL url, String name, long length, long lastModified, String encoding) {}
+    /**
+     * A resolved file: where it came from, plus its encoded sibling if one was picked. {@code
+     * handler} and {@code etag} (null when no stable validator exists) ride along so callers never
+     * resolve twice.
+     */
+    public record Found(
+            URL url,
+            String name,
+            long length,
+            long lastModified,
+            String encoding,
+            ResourceHandlerRegistration handler,
+            String etag) {}
+
+    private record Resolution(ResourceHandlerRegistration handler, Found found) {}
 
     /** True when a handler pattern matched; the response is then complete (200, 304 or 404). */
     public boolean handle(HttpServletRequest request, HttpServletResponse response, String rawPath)
             throws IOException {
+        Resolution resolution = resolvePath(request, rawPath, true);
+        if (resolution.handler() == null) {
+            return false;
+        }
+        if (resolution.found() == null) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return true;
+        }
+        return serve(resolution.found(), request, response);
+    }
+
+    /** True when a handler would serve an existing file for this path. */
+    public boolean exists(HttpServletRequest request, String rawPath) {
+        return resolvePath(request, rawPath, false).found() != null;
+    }
+
+    /**
+     * Single resolution for callers that probe then serve: the returned {@link Found} carries
+     * everything {@link #serve} needs, so a hit is resolved (and stat'ed/opened) once, not twice.
+     * Empty when no handler matches or the first match has no existing file.
+     */
+    public Optional<Found> resolve(HttpServletRequest request, String rawPath) {
+        return Optional.ofNullable(resolvePath(request, rawPath, true).found());
+    }
+
+    /** Writes a previously {@link #resolve(HttpServletRequest, String) resolved} file. */
+    public boolean serve(Found found, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        write(found.handler(), found, request, response);
+        return true;
+    }
+
+    // handler == null: no pattern matched. found == null with a handler: first match was
+    // invalid or missing, which handle() must answer 404 rather than fall through.
+    private Resolution resolvePath(HttpServletRequest request, String rawPath, boolean probe) {
         String path = decode(rawPath);
         if (path == null) {
-            return false;
+            return new Resolution(null, null);
         }
         for (ResourceHandlerRegistration handler : handlers) {
             String within = handler.pathWithinPattern(path);
             if (within == null) {
                 continue;
             }
-            Found found = isInvalid(within) ? null : resolve(handler, within, request);
-            if (found == null) {
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-                return true;
-            }
-            write(handler, found, request, response);
-            return true;
+            Found found =
+                    isInvalid(within) ? null : resolveIn(handler, within, probe ? request : null);
+            return new Resolution(handler, found);
         }
-        return false;
+        return new Resolution(null, null);
     }
 
-    /** True when a handler would serve an existing file for this path. */
-    public boolean exists(HttpServletRequest request, String rawPath) {
-        String path = decode(rawPath);
-        if (path == null) {
-            return false;
-        }
-        for (ResourceHandlerRegistration handler : handlers) {
-            String within = handler.pathWithinPattern(path);
-            if (within != null) {
-                return !isInvalid(within) && resolve(handler, within, null) != null;
-            }
-        }
-        return false;
-    }
-
-    Found resolve(ResourceHandlerRegistration handler, String within, HttpServletRequest request) {
+    private Found resolveIn(
+            ResourceHandlerRegistration handler, String within, HttpServletRequest request) {
         List<String> locations = handler.getLocations();
         if (handler.getBundledOnlyFolder() != null
                 && targetsFolder(within, handler.getBundledOnlyFolder())) {
             locations = locations.stream().filter(l -> l.startsWith("classpath:")).toList();
         }
         for (String location : locations) {
-            Found plain = lookup(location, within, null);
+            Found plain = lookup(handler, location, within, null);
             if (plain == null) {
                 continue;
             }
@@ -96,14 +128,16 @@ public final class StaticResourceServer {
                     if (!accepts(request, coding)) {
                         continue;
                     }
-                    Found encoded = lookup(location, within + extension(coding), coding);
+                    Found encoded = lookup(handler, location, within + extension(coding), coding);
                     if (encoded != null) {
                         return new Found(
                                 encoded.url(),
                                 within,
                                 encoded.length(),
                                 encoded.lastModified(),
-                                coding);
+                                coding,
+                                handler,
+                                encoded.etag());
                     }
                 }
             }
@@ -116,7 +150,11 @@ public final class StaticResourceServer {
         return "br".equals(coding) ? ".br" : ".gz";
     }
 
-    private static Found lookup(String location, String relative, String encoding) {
+    private static Found lookup(
+            ResourceHandlerRegistration handler,
+            String location,
+            String relative,
+            String encoding) {
         try {
             if (location.startsWith("file:")) {
                 Path base = Path.of(location.substring(5)).toAbsolutePath().normalize();
@@ -126,31 +164,86 @@ public final class StaticResourceServer {
                         || !Files.isReadable(file)) {
                     return null;
                 }
+                long length = Files.size(file);
+                long modified = Files.getLastModifiedTime(file).toMillis();
                 return new Found(
                         file.toUri().toURL(),
                         relative,
-                        Files.size(file),
-                        Files.getLastModifiedTime(file).toMillis(),
-                        encoding);
+                        length,
+                        modified,
+                        encoding,
+                        handler,
+                        weakEtag(modified, length, encoding));
             }
             if (location.startsWith("classpath:")) {
                 String base = location.substring("classpath:".length());
                 base = base.startsWith("/") ? base.substring(1) : base;
                 URL url = classLoader().getResource(base + relative);
-                if (url == null || isDirectory(url)) {
+                if (url == null) {
                     return null;
                 }
                 URLConnection connection = url.openConnection();
                 connection.setUseCaches(false);
+                if (connection instanceof JarURLConnection jarConnection) {
+                    // One connection for directory check + metadata: the entry carries size,
+                    // time and CRC (content-addressed) with no body read. The stream is still
+                    // opened once to close the uncached JarFile instead of leaking it.
+                    JarEntry entry = jarConnection.getJarEntry();
+                    closeQuietly(connection);
+                    if (entry == null || entry.isDirectory()) {
+                        return null;
+                    }
+                    long length = entry.getSize();
+                    long modified = entry.getTime();
+                    long crc = entry.getCrc();
+                    String etag =
+                            crc >= 0 && length >= 0
+                                    ? "\""
+                                            + Long.toHexString(crc)
+                                            + "-"
+                                            + Long.toHexString(length)
+                                            + suffix(encoding)
+                                            + "\""
+                                    : null;
+                    return new Found(url, relative, length, modified, encoding, handler, etag);
+                }
+                if (isDirectory(url)) {
+                    return null;
+                }
                 long length = connection.getContentLengthLong();
                 long modified = connection.getLastModified();
                 closeQuietly(connection);
-                return new Found(url, relative, length, modified, encoding);
+                return new Found(
+                        url,
+                        relative,
+                        length,
+                        modified,
+                        encoding,
+                        handler,
+                        weakEtag(modified, length, encoding));
             }
         } catch (IOException | RuntimeException e) {
             log.debug("Static lookup failed for {} in {}", relative, location, e);
         }
         return null;
+    }
+
+    private static String suffix(String encoding) {
+        return encoding == null ? "" : "-" + encoding;
+    }
+
+    // Mutable files (customFiles overlay, exploded classpath) get a weak validator from
+    // mtime+size; jar entries above get a strong one from CRC+size.
+    private static String weakEtag(long modified, long length, String encoding) {
+        if (modified <= 0 || length < 0) {
+            return null;
+        }
+        return "W/\""
+                + Long.toHexString(modified)
+                + "-"
+                + Long.toHexString(length)
+                + suffix(encoding)
+                + "\"";
     }
 
     private static ClassLoader classLoader() {
@@ -194,10 +287,20 @@ public final class StaticResourceServer {
                 && handler.getCacheControl().getHeaderValue() != null) {
             response.setHeader("Cache-Control", handler.getCacheControl().getHeaderValue());
         }
+        String etag = found.etag();
+        String ifNoneMatch = request.getHeader("If-None-Match");
+        if (etag != null) {
+            response.setHeader("ETag", etag);
+            // If-None-Match takes precedence over If-Modified-Since (RFC 9110 13.1.2)
+            if (ifNoneMatch != null && noneMatch(ifNoneMatch, etag)) {
+                response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
+                return;
+            }
+        }
         long modified = found.lastModified() / 1000 * 1000;
         if (modified > 0) {
             long since = dateHeader(request, "If-Modified-Since");
-            if (since >= 0 && modified <= since) {
+            if (ifNoneMatch == null && since >= 0 && modified <= since) {
                 response.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
                 return;
             }
@@ -256,6 +359,22 @@ public final class StaticResourceServer {
             out.write(buffer, 0, n);
             left -= n;
         }
+    }
+
+    // Weak comparison (RFC 9110 8.8.3.2): opaque tags equal ignoring the W/ prefix
+    private static boolean noneMatch(String header, String etag) {
+        String target = stripWeak(etag);
+        for (String candidate : header.split(",")) {
+            String value = candidate.trim();
+            if (value.equals("*") || stripWeak(value).equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String stripWeak(String value) {
+        return value.startsWith("W/") ? value.substring(2) : value;
     }
 
     private static long dateHeader(HttpServletRequest request, String name) {

@@ -429,10 +429,21 @@ is created during augmentation (the build log shows PDFBox's
 `FileSystemFontProvider` building its on-disk font cache at build time, but
 runtime-init on the PDFBox font classes did not clear it, so the creator is
 either another path or constructor execution from synthetic roots that
-init-policy flags cannot defer). Next step for whoever resumes: run Mandrel
-`native-image` directly on the source jar with
-`-H:+PrintClassInitialization` and `--trace-object-instantiation=sun.nio.ch.FileChannelImpl`
-(the container-build log captures neither), name the creator, and defer it.
+init-policy flags cannot defer).
+
+**Build 26 (cancelled, inconclusive):** added runtime-init for `OfficeToPdfService` +
+JPDFium's `stirling.software.jpdfium.panama` package (required for its FFM binding
+classes). A follow-up audit then ruled the warm-up out as the channel creator:
+`StartupEvent` fires only when the native image executes, never during augmentation, and
+the warm-up thread, temp files and font scan are all runtime-side. The container compile
+was cancelled by a server restart before heap verification, so build 26 proves nothing
+either way. The diagnostic route stands: `--trace-object-instantiation=sun.nio.ch.FileChannelImpl`
+(exact FQCN — a wildcard silently matches nothing) plus `-H:HeapVerifierVerbosity=3`
+(spelling verified against Mandrel 25.0.5.1) via
+`quarkus.native.additional-build-args-append`, then defer the named creator. PDFBox's
+font-cache scan itself creates only transient, closed channels, so the creator is
+elsewhere (AWT `SunFontManager` capture is the documented mechanism for this exact
+verifier failure).
 
 **Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
 Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
@@ -463,6 +474,68 @@ boot/RSS vs jlink baseline (66 MB runtime + 195 MB jar, ~42 s cold start
 measured under load in the fleet audit).
 
 
+## Round 4: fleet follow-through (implemented)
+
+From the 48-agent research fleet + 16 standalone experiments. Host load was 70–90
+throughout, so no wall-clock deltas are claimed from this session; each item rests on a
+measured unit cost or a source-level audit, and all pass the targeted tests under
+Verification.
+
+- **H2 2.3.232 → 2.4.240.** The part-2 claim that 2.4 changed the file format was
+  wrong: MVStore stays `format:3` in both (source-verified), the PostgreSQL-mode block
+  is byte-identical, and 2.3.232-created files — including real fixtures under
+  Stirling's exact URL params — open and write under 2.4.240 with no warnings,
+  bidirectionally. 2.4.240 also carries the compaction data-loss fix for a 2.3.232
+  restart-corruption regression. Throughput experiment: parity within noise. The pin
+  stays (Quarkus' BOM wants 2.5.252, unreviewed); the DB filename
+  (`stirling-pdf-DB-2.3.232`) is a label, deliberately unchanged.
+- **First-use font scans off the request path.** PDFBox builds its system-font cache on
+  the JVM's first font lookup (~3.0 s cold / ~0.9 s warm-cache per fresh JVM,
+  standalone experiment) and AWT font-manager init measured ~1.6–2.7 s on first
+  `getFamily()`. `OfficeToPdfService`'s daemon warm-up thread now also constructs a
+  Standard-14 font and touches `Font.getFamily()` (best-effort; a failed warm-up just
+  means the first real lookup pays, as before).
+- **Boot trims.** VeraPDF foundry initialisation in both services deferred from
+  `@PostConstruct` to first validation call (double-checked, attempted once).
+  `TempFileCleanupService`'s startup sweep runs on a daemon thread in non-container
+  mode (the 24 h age guard protects files current requests create); container mode
+  (`maxAge=0`) stays synchronous. `KeyPairCleanupService`'s boot `@PostConstruct` prune
+  dropped; the 24 h scheduled run remains.
+- **Static serving: single resolve + ETags.** `StaticResourceRouting` resolved every
+  hit twice (exists + handle: duplicate decode, handler-pattern scans, jar opens and
+  stats). One `resolve()` now returns a `Found` carrying handler + validator, and jar
+  lookups merged to a single connection. Validators: strong CRC+size ETags for jar
+  entries, weak mtime+size for files; `If-None-Match` takes precedence over
+  `If-Modified-Since`. Deliberate deviation from the design sketch: one dummy stream
+  open+close per jar connection is kept — with `useCaches(false)` dropping it leaks the
+  JarFile handle per lookup.
+- **`SseEmitter` race + retention.** `complete()` before `toMulti()` scheduled a
+  30-minute timer pinning the emitter; a throwing timeout callback skipped
+  `complete()`; callback lists were never cleared. Fixed, with `SseEmitterTest`.
+- **Settled without change:** Jackson Blackbird retest ≈1.11× mean but under load that
+  swung ±35% per block (not adopted, same verdict as round 3); gzip level 6 is the knee
+  (L9 buys 6.6% size for ~7–10× time); `transferTo`/`FileChannel` copy beats an 8 KB
+  manual loop ~13× (round-3 256 KB buffers already capture this); SHA-256 ≈2.9 GB/s
+  (AArch64 SHA intrinsics) vs CRC32C ≈11 GB/s (no hot SHA3 sites to convert);
+  ScopedValues stay ThreadLocal (no STS inheritance on Stirling's executor paths);
+  structured concurrency is still preview (revisit `CustomPDFDocumentFactory` when
+  final); pgjdbc prepared-statement defaults are already effective (Quarkus 4.0.2 has
+  no JDBC prepared-statement-cache property); Lettuce/Valkey is a true per-node
+  singleton (Bucket4j CAS is inherently 2 RTT per limited-role POST); zero same-GA
+  duplicate dependencies in the resolved classpath; configuration cache remains
+  blocked by env reads at configuration time (only worth fixing together with CI
+  cache-restore wiring); Gradle 10 readiness = implicit parent-property lookups
+  (145 warnings) + one `exceptionFormat "full"` line, scheduled separately.
+- **Audited, follow-up (not implemented):** subprocess thread caps — no external tool
+  caps its threads and `ProcessExecutor` cannot set per-tool env, so OCRmyPDF is ≥2×
+  oversubscribed at 4 cores with unbounded nesting (workers × tesseract-OpenMP ×
+  Ghostscript, invisible to the executor); OfficeConvert's Admission slots (`2×cores`
+  auto) and JobQueue permits (`1×cores`) are independent gates (sync conversions, the
+  default path, bypass JobQueue entirely); AuditWebFilter's six MDC keys are consumed
+  by nothing in the default formats (removal deferred — operators may reference them
+  from custom formats); rolling file/console logging is fully synchronous (async
+  handlers available behind config, not enabled here).
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,
@@ -488,6 +561,14 @@ measured under load in the fleet audit).
   `STIRLING_FLAVOR=saas`). Live smoke on the round-3 jar: OpenAPI gzip +
   ETag/304 verified by curl, group docs serve JSON with and without
   `Accept: application/json`, code-cache peak measured at 24% of cap.
+- Round 4 targeted tests pass: `:common` (`SseEmitterTest`, new), `:stirling-pdf`
+  (`WebMvcConfigTest` single-resolve/ETag parity, `OfficeToPdfServiceTest`),
+  `:proprietary` (`KeyPairCleanupServiceTest`, `DatabaseConfigTest`); spotless clean
+  on all three modules, no churn outside the touched files. Live smoke on the
+  round-4 jar (host load ~88, wall times indicative only): `started in 49.4s` wall /
+  23.4 s CPU / 321 MB RSS, rotate ×2 HTTP 200 with valid `%PDF` output (0.48 s / 0.01 s
+  wall; +0.9 s process CPU across both). `/q/health` 404s in this build (health
+  endpoint not exposed on the main port) — rotate 200 is the liveness evidence.
 - Final combined-jar quick bench (`q402final`, unshaken): all statuses
   correct, but host load was 70-102 during the run, so its CPU/req
   (reject47 ~200 ms, rotate4.7@8c ~82 ms) is ~2x the earlier
@@ -506,3 +587,8 @@ measured under load in the fleet audit).
   a crash loses the temp output, which is deleted after the response anyway.
 - Metrics overflow folds unique-user counting above 10k sessions into one
   bucket (previously: unbounded registry growth).
+- Font warm-up scans system fonts in a background thread at every boot (CPU-seconds off
+  the request path; on a fontless container the PDFBox scan is near-empty and the AWT
+  touch fails soft to a debug log — the first real lookup retries as before).
+- The H2 filename still says 2.3.232 while the jar is 2.4.240 — a label kept so
+  existing DB files are found; renaming it needs an explicit file-move migration.

@@ -9,6 +9,9 @@ import java.time.Duration;
 import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+
 import io.quarkus.runtime.Startup;
 import io.quarkus.runtime.StartupEvent;
 
@@ -90,10 +93,29 @@ public class OfficeToPdfService {
                 .name("office-to-pdf-warm-up")
                 .daemon()
                 .start(
-                        () ->
-                                // PPTX is left out: POI logs errors for the warm-up deck.
-                                OfficeToPdf.warmUp(
-                                        OfficeToPdf.Format.DOCX, OfficeToPdf.Format.XLSX));
+                        () -> {
+                            // PPTX is left out: POI logs errors for the warm-up deck.
+                            OfficeToPdf.warmUp(OfficeToPdf.Format.DOCX, OfficeToPdf.Format.XLSX);
+                            warmFontSubsystems();
+                        });
+    }
+
+    // PDFBox (system font scan + on-disk cache) and AWT (font-manager init) each pay their full
+    // scan on the first font lookup of the JVM — seconds on the first request that resolves a
+    // font by name. Pay both here, in the warm-up thread; failures are ignored because the
+    // first real lookup retries and surfaces any error there.
+    private static void warmFontSubsystems() {
+        try {
+            new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+        } catch (Exception e) {
+            log.debug("PDFBox font warm-up failed; first lookup will retry", e);
+        }
+        try {
+            // Font construction alone does not initialise the font manager; getFamily() does.
+            new java.awt.Font("SansSerif", java.awt.Font.PLAIN, 12).getFamily();
+        } catch (Exception e) {
+            log.debug("AWT font warm-up failed; first lookup will retry", e);
+        }
     }
 
     /** Whether Stirling Office Convert reads files with this extension. */

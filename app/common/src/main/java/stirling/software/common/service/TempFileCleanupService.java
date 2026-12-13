@@ -97,9 +97,18 @@ public class TempFileCleanupService {
         // Create necessary directories
         ensureDirectoriesExist();
 
-        // Perform startup cleanup if enabled
+        // Perform startup cleanup if enabled. Off the startup path only when the 24h age
+        // guard protects files current requests create; container mode (maxAge=0) deletes
+        // pattern-matching files regardless of age, so it stays synchronous.
         if (applicationProperties.getSystem().getTempFileManagement().isStartupCleanup()) {
-            runStartupCleanup();
+            if (isContainerMode()) {
+                runStartupCleanup();
+            } else {
+                Thread.ofPlatform()
+                        .daemon()
+                        .name("tempfile-startup-cleanup")
+                        .start(this::runStartupCleanup);
+            }
         }
     }
 

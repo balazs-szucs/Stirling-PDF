@@ -23,8 +23,11 @@ optimisations, and follow-ups that make more sense once the app runs on Quarkus.
 - **No schema migrations.** Spring used `ddl-auto=update`; part 1 keeps Hibernate
   `schema-management.strategy=update` for parity. Part 2: Flyway baseline + versioned migrations
   (the SaaS flavor already has partial Flyway work).
-- **H2 pinned to 2.3.232** because 2.4+ changed the file format. Needs an export/import upgrade
-  path before the pin can go.
+- **H2 pinned to 2.4.240.** The old claim that 2.4 changed the file format was wrong:
+  MVStore stays at format 3 in 2.3.232 and 2.4.240 (verified by opening/writing
+  2.3.232-created files, including real fixtures, under 2.4.240). The DB filename
+  (`stirling-pdf-DB-2.3.232`) is a label and stays unchanged so existing files are found.
+  Quarkus' BOM wants 2.5.x; that jump still needs the db-migration suite as its gate.
 - **One datasource + persistence unit per DB kind** (h2, postgresql) because Quarkus fixes `db-kind`
   at build time; the inactive unit still costs boot time. Part 2: per-DB images or a single unit.
 - **Hibernate 8 adds two kinds of schema objects on databases created by main** (additive only):

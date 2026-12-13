@@ -24,7 +24,6 @@ import org.verapdf.pdfa.validation.profiles.ValidationProfile;
 
 import io.quarkus.runtime.Startup;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import lombok.extern.slf4j.Slf4j;
@@ -54,18 +53,31 @@ public class PdfUaValidationService {
     /** veraPDF locations name a page as {@code pages[n]}, zero-based, in the object context. */
     private static final Pattern PAGE_IN_CONTEXT = Pattern.compile("pages\\[(\\d+)\\]");
 
+    // First-use init: the foundry profile load must not tax boot for deployments that never
+    // validate; attempted once under lock, failure logged as before.
+    private volatile boolean initialised;
+
     record ClauseInfo(String message, boolean autoFixable) {}
 
-    @PostConstruct
     public void initialise() {
-        try {
-            VeraGreenfieldFoundryProvider.initialise();
-        } catch (Exception e) {
-            log.error("Failed to initialise veraPDF for PDF/UA validation", e);
+        if (initialised) {
+            return;
+        }
+        synchronized (this) {
+            if (initialised) {
+                return;
+            }
+            try {
+                VeraGreenfieldFoundryProvider.initialise();
+            } catch (Exception e) {
+                log.error("Failed to initialise veraPDF for PDF/UA validation", e);
+            }
+            initialised = true;
         }
     }
 
     public UaValidationResult validate(byte[] pdfBytes, PdfUaProfile profile) {
+        initialise();
         PDFAFlavour flavour = flavourFor(profile);
         try (PDFAParser parser =
                 Foundries.defaultInstance()

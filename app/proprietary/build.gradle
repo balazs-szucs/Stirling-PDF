@@ -90,7 +90,7 @@ dependencies {
     api "io.jsonwebtoken:jjwt-api:${jwtVersion}"
     runtimeOnly "io.jsonwebtoken:jjwt-impl:${jwtVersion}"
     runtimeOnly "io.jsonwebtoken:jjwt-jackson:${jwtVersion}"
-    // h2 stays on 2.3.232 (2.4+ file format breaks existing databases); forced in the root build
+    // h2 DB files stay format-compatible 2.3.232 -> 2.4.240 (verified); version forced in the root build
     implementation('com.coveo:saml-client:5.0.0') {
         exclude group: 'org.opensaml', module: 'opensaml-core'
     }

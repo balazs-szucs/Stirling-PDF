@@ -49,11 +49,11 @@ public final class StaticResourceRouting {
         boolean rest = hasRestMatch(path);
         // Spring tried controllers before resources: a literal GET route (/index.html) wins
         boolean literalRoute = read && literalGetPaths().contains(path);
-        if (read
-                && !literalRoute
-                && (isFileLike(path) || !rest)
-                && resources().exists(request, path)) {
-            return resources().handle(request, response, path);
+        if (read && !literalRoute && (isFileLike(path) || !rest)) {
+            var found = resources().resolve(request, path);
+            if (found.isPresent()) {
+                return resources().serve(found.get(), request, response);
+            }
         }
         if (!(read && !literalRoute && isStaticFile(request, path)) && rest) {
             return false;

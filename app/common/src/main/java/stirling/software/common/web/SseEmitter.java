@@ -43,8 +43,12 @@ public class SseEmitter {
     }
 
     public Multi<OutboundSseEvent> toMulti() {
-        if (timeoutMs != null && timeoutMs > 0) {
-            timeoutTask = TIMER.schedule(this::fireTimeout, timeoutMs, TimeUnit.MILLISECONDS);
+        synchronized (this) {
+            // complete() may have raced ahead of subscription; scheduling now would pin this
+            // emitter in the timer queue until it fires and no-ops
+            if (!done && timeoutMs != null && timeoutMs > 0) {
+                timeoutTask = TIMER.schedule(this::fireTimeout, timeoutMs, TimeUnit.MILLISECONDS);
+            }
         }
         return processor
                 .onTermination()
@@ -81,6 +85,8 @@ public class SseEmitter {
             done = true;
             cancelTimeout();
             errorCallbacks.forEach(c -> c.accept(error));
+            errorCallbacks.clear();
+            timeoutCallbacks.clear();
             processor.onError(error);
         }
     }
@@ -108,9 +114,13 @@ public class SseEmitter {
                 return;
             }
             callbacks = List.copyOf(timeoutCallbacks);
+            timeoutCallbacks.clear();
         }
-        callbacks.forEach(Runnable::run);
-        complete();
+        try {
+            callbacks.forEach(Runnable::run);
+        } finally {
+            complete();
+        }
     }
 
     private void fireCompletion() {
@@ -119,6 +129,8 @@ public class SseEmitter {
             done = true;
             cancelTimeout();
             callbacks = List.copyOf(completionCallbacks);
+            completionCallbacks.clear();
+            timeoutCallbacks.clear();
         }
         callbacks.forEach(Runnable::run);
     }
@@ -126,6 +138,9 @@ public class SseEmitter {
     private synchronized void markDone() {
         done = true;
         cancelTimeout();
+        timeoutCallbacks.clear();
+        completionCallbacks.clear();
+        errorCallbacks.clear();
     }
 
     private void cancelTimeout() {

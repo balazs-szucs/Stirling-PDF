@@ -25,7 +25,6 @@ import org.verapdf.pdfa.results.ValidationResult;
 
 import io.quarkus.runtime.Startup;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import lombok.extern.slf4j.Slf4j;
@@ -42,6 +41,10 @@ public class VeraPDFService {
     private static final String NOT_PDFA_STANDARD_ID = "not-pdfa";
     private static final String NOT_PDFA_STANDARD_NAME =
             "Not PDF/A (no PDF/A identification metadata)";
+
+    // First-use init: the foundry profile load must not tax boot for deployments that never
+    // validate; attempted once under lock, failure logged as before.
+    private volatile boolean initialised;
 
     private static PDFVerificationResult convertToVerificationResult(
             ValidationResult result, PDFAFlavour declaredFlavour, PDFAFlavour validationFlavour) {
@@ -189,19 +192,28 @@ public class VeraPDFService {
         return errorResult;
     }
 
-    @PostConstruct
     public void initialize() {
-        try {
-            VeraGreenfieldFoundryProvider.initialise();
-            log.debug("VeraPDF Greenfield initialized successfully");
-        } catch (Exception e) {
-            log.error("Failed to initialize VeraPDF", e);
+        if (initialised) {
+            return;
+        }
+        synchronized (this) {
+            if (initialised) {
+                return;
+            }
+            try {
+                VeraGreenfieldFoundryProvider.initialise();
+                log.debug("VeraPDF Greenfield initialized successfully");
+            } catch (Exception e) {
+                log.error("Failed to initialize VeraPDF", e);
+            }
+            initialised = true;
         }
     }
 
     public List<PDFVerificationResult> validatePDF(InputStream pdfStream)
             throws IOException, ValidationException, ModelParsingException, EncryptedPdfException {
 
+        initialize();
         byte[] pdfBytes = pdfStream.readAllBytes();
         List<PDFVerificationResult> results = new ArrayList<>();
 

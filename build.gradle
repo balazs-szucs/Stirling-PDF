@@ -262,8 +262,10 @@ subprojects {
         resolutionStrategy.force "org.apache.santuario:xmlsec:4.0.4"
         resolutionStrategy.force "com.google.guava:guava:${guavaVersion}"
         resolutionStrategy.force "org.jsoup:jsoup:${jsoupVersion}"
-        // 2.4+ changed the file format; Quarkus' BOM wants 2.5.x, which would break existing DBs
-        resolutionStrategy.force "com.h2database:h2:2.3.232"
+        // MVStore format is unchanged 2.3.232 -> 2.4.240 (format:3 in both, verified by
+        // opening/writing 2.3.232-created files under 2.4.240); Quarkus' BOM wants 2.5.x,
+        // whose behavior changes are unreviewed, so pin the verified 2.4.240
+        resolutionStrategy.force "com.h2database:h2:2.4.240"
     }
 
     dependencies {
