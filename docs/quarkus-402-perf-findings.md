@@ -415,15 +415,36 @@ Blockers cleared, in order (all via command-line
     `SunFontManager` init → TrueTypeFont `FileChannel` in heap):
     runtime-init `sun.font.FontFamily`/`sun.font.SunFontManager`.
 
-**Current wall (build 18):** `XMLBeans DocumentFactory` instance in the image
-heap, created by `XSSFWorkbook.<init>` reachable from a Quarkus-recorded
-static root (`FormFillController.extractXlsx`). Package runtime-init does not
-stop build-time constructor execution from synthetic bean factories; the
-follow-up is to find why that path executes at build time (or exclude it via
-build-time bean registration config). Every blocker so far has a known
-flag/code fix; a linked binary was not produced in this spike (18 builds).
-The full accumulated flag list from the furthest build is in the bench
-scratchpad (`native-args.txt`, `native-build18.log`).
+**Later blockers (builds 19–25):** build-time-init for XMLBeans
+`DocumentFactory` cleared its heap instance; next were POI
+`TypeSystemHolder`, JJWT/POI static `SecureRandom` holders, XSLF/XSSF
+class-initializer XMLBeans cast failures (POI package runtime-init), and
+AWT `FontManager` capture via a SmallRye config error-formatting path
+(`String.format` → `java.awt.Font.toString` → `SunFontManager` init).
+Pointing runtime-init at the whole AWT font stack conflicts with GraalVM's
+supertype policies; `FontManagerFactory`+`FontFamily` runtime-init was the
+combination that got past it. That exposed the current wall: a heap-verifier
+failure on `AbstractInterruptibleChannel.closeLock` — some `FileChannel`
+is created during augmentation (the build log shows PDFBox's
+`FileSystemFontProvider` building its on-disk font cache at build time, but
+runtime-init on the PDFBox font classes did not clear it, so the creator is
+either another path or constructor execution from synthetic roots that
+init-policy flags cannot defer). Next step for whoever resumes: run Mandrel
+`native-image` directly on the source jar with
+`-H:+PrintClassInitialization` and `--trace-object-instantiation=sun.nio.ch.FileChannelImpl`
+(the container-build log captures neither), name the creator, and defer it.
+
+**Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
+Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
+Stirling static-state holders, commons-compress Zstd×2, JJWT Randoms, POI
+RandomSingleton + XSLFSimpleShape + XSSFChartSheet, sun.font.FontFamily +
+FontManagerFactory, PDFBox FileSystemFontProvider/FontCache/PDFontFactory;
+build-time-init — XMLBeans DocumentFactory, POI TypeSystemHolder.
+Command-line: `-Dquarkus.native.enabled=true
+-Dquarkus.package.jar.enabled=false -Dquarkus.native.container-build=true
+-PbundleOnnxRuntime=true -PjpdfiumPlatforms=none
+-PjpdfiumNativePlatforms=linux-arm64`. No linked binary was produced in
+this spike (25 builds).
 
 Builds 7→11 reached 26,053 reachable types (vs ~75k in the Dec report's
 Mandrel attempts — tree-shaking plus current augmentation trims the graph).
