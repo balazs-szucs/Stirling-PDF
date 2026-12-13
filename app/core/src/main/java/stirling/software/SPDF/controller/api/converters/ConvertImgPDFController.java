@@ -202,9 +202,17 @@ public class ConvertImgPDFController {
                 }
                 command.add("--dpi");
                 command.add(String.valueOf(dpi));
+                // One BLAS/OpenMP thread: PIL/numpy pools would otherwise spawn a thread pool
+                // per concurrent run on top of the permit count.
                 ProcessExecutorResult resultProcess =
                         ProcessExecutor.getInstance(ProcessExecutor.Processes.PYTHON_OPENCV)
-                                .runCommandWithOutputHandling(command);
+                                .runCommandWithOutputHandling(
+                                        command,
+                                        null,
+                                        java.util.Map.of(
+                                                "OMP_NUM_THREADS", "1",
+                                                "OPENBLAS_NUM_THREADS", "1",
+                                                "MKL_NUM_THREADS", "1"));
 
                 // Find all WebP files in the output directory
                 List<Path> webpFiles;

@@ -75,6 +75,7 @@ public class ProcessExecutor {
     }
 
     private final Semaphore semaphore;
+    private final int semaphoreLimit;
     private final boolean liveUpdates;
     private long timeoutDuration;
     private final Processes processType;
@@ -82,6 +83,7 @@ public class ProcessExecutor {
     private ProcessExecutor(
             Processes processType, int semaphoreLimit, boolean liveUpdates, long timeout) {
         this.processType = processType;
+        this.semaphoreLimit = semaphoreLimit;
         this.semaphore = new Semaphore(semaphoreLimit);
         this.liveUpdates = liveUpdates;
         this.timeoutDuration = timeout;
@@ -164,13 +166,28 @@ public class ProcessExecutor {
                 });
     }
 
+    /** Per-process thread budget: permits × threads stays within the core count (minimum 1). */
+    public int threadBudget() {
+        return Math.max(1, Runtime.getRuntime().availableProcessors() / semaphoreLimit);
+    }
+
     public ProcessExecutorResult runCommandWithOutputHandling(List<String> command)
             throws IOException, InterruptedException {
-        return runCommandWithOutputHandling(command, null);
+        return runCommandWithOutputHandling(command, null, null);
     }
 
     public ProcessExecutorResult runCommandWithOutputHandling(
             List<String> command, File workingDirectory) throws IOException, InterruptedException {
+        return runCommandWithOutputHandling(command, workingDirectory, null);
+    }
+
+    /**
+     * Same, with extra environment variables for the child (inherited by anything it spawns, e.g.
+     * OCRmyPDF workers → tesseract). Null or empty means inherit unchanged.
+     */
+    public ProcessExecutorResult runCommandWithOutputHandling(
+            List<String> command, File workingDirectory, Map<String, String> environment)
+            throws IOException, InterruptedException {
         String messages = "";
         int exitCode = 1;
         semaphore.acquire();
@@ -183,6 +200,9 @@ public class ProcessExecutor {
             // Use the working directory if it's set
             if (workingDirectory != null) {
                 processBuilder.directory(workingDirectory);
+            }
+            if (environment != null && !environment.isEmpty()) {
+                processBuilder.environment().putAll(environment);
             }
             Process process = processBuilder.start();
 

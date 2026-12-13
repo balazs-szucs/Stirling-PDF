@@ -82,7 +82,7 @@ class OfficeConvertIntegrationTest {
         properties.getSystem().getTempFileManagement().setBaseTmpDir(dir.toString());
         tempFiles = new TempFileManager(new TempFileRegistry(), properties);
         office = new OfficeConversionService(properties, factory, tempFiles);
-        toPdf = new OfficeToPdfService(properties, tempFiles);
+        toPdf = new OfficeToPdfService(properties, tempFiles, null);
     }
 
     @ParameterizedTest

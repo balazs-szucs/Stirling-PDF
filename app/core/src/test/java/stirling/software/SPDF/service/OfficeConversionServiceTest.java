@@ -110,7 +110,7 @@ class OfficeConversionServiceTest {
             word.write(out);
         }
         Path pdf = dir.resolve("out.pdf");
-        OfficeToPdfService toPdf = new OfficeToPdfService(properties, null);
+        OfficeToPdfService toPdf = new OfficeToPdfService(properties, null, null);
 
         assertThat(OfficeToPdfService.handles("docx")).isTrue();
         toPdf.convert(docx, pdf);

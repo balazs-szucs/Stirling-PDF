@@ -445,6 +445,14 @@ font-cache scan itself creates only transient, closed channels, so the creator i
 elsewhere (AWT `SunFontManager` capture is the documented mechanism for this exact
 verifier failure).
 
+**Build 27 (watchdog-killed):** build-26 flags plus
+`--trace-object-instantiation=sun.nio.ch.FileChannelImpl` and
+`-H:HeapVerifierVerbosity=3` (verified active against Mandrel 25.0.5.1) and reports on.
+The image generator's deadlock watchdog aborted the build (exit 30) after 37 minutes at
+host load ~170: compilation starved, heap verification never ran, no creator named.
+Build 28 drops `-H:+PrintClassInitialization` (105k lines of log volume that itself slows
+the builder) and sets `-H:DeadlockWatchdogInterval=3600`.
+
 **Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
 Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
 Stirling static-state holders, commons-compress Zstd×2, JJWT Randoms, POI
@@ -536,6 +544,53 @@ Verification.
   from custom formats); rolling file/console logging is fully synchronous (async
   handlers available behind config, not enabled here).
 
+## Round 5: subprocess thread caps, admission alignment, async logging
+
+- **Subprocess thread caps.** `ProcessExecutor` gained an env-aware overload (children
+  inherit to anything they spawn) and `threadBudget()` = cores ÷ permits (minimum 1), so
+  permits × threads ≤ cores by construction. Applied: OCRmyPDF `--jobs <budget>` (permit
+  default 2 → cores/2 workers) plus `OMP_THREAD_LIMIT=1`/`OMP_NUM_THREADS=1` env pinning
+  each worker's tesseract to one OpenMP thread (the Errno-38 retry still appends `--jobs 1`,
+  which wins as the last argparse occurrence); Ghostscript `-dNumRenderingThreads=<budget>`
+  at all seven `gs` call sites; BLAS/OpenMP env = 1 for the Python webp path. Residuals:
+  Ghostscript invoked *by* OCRmyPDF keeps its own argv (no env knob exists) though its
+  rendering is largely serial; FFmpeg's endpoint is commented out upstream; qpdf is
+  single-threaded; direct tesseract's permit of 1 already bounds it to one core's worth.
+- **Admission/JobQueue alignment.** `OfficeToPdfService` auto mode (setting 0) now passes
+  `JobQueue.configuredPermits()` (new stateless accessor; `start()` uses it too) as
+  Admission's `maxConcurrent`, instead of the library's `2×cores` auto slots. Sync
+  conversions still bypass JobQueue permits entirely — acquiring them on request threads
+  risks servlet-pool starvation — so the residual worst case is sync-office (cores) +
+  async-other (cores) = 2×cores, down from 3×.
+- **Async logging.** `quarkus.log.file.async.enabled` and
+  `quarkus.log.console.async.enabled` on; request threads no longer format+write+rotate
+  inline. `AUTHLOG`/`AUTHCONSOLE` stay synchronous: auth-failure records are low-volume
+  and must not be dropped. Accepted trade-off: main-handler records queued at crash/kill
+  can be lost.
+
+## Round 6: boot and per-request trims
+
+- **`AuditWebFilter` deleted** (with its test). Its six MDC keys (userAgent, referer,
+  acceptLanguage, contentType, userRoles, queryParams) are consumed by no code and no
+  default log format (grep-verified); the filter cost four header reads, two
+  string joins, a `getParameterMap()` parse and six MDC put/removes on every request.
+  Operators with custom formats referencing those `%X` keys lose them.
+- **CertificateValidationService lazy trust store.** Mozilla/system/OS trust parsing
+  moved from `@PostConstruct` to first use (`buildAndValidatePath`,
+  `getSigningTrustStore`), double-checked; a preset store counts as initialised, and a
+  failed load resets to null so the next call retries cleanly instead of using partial
+  anchors. Signature-validation latency now pays the parse once instead of every boot.
+- **ExternalAppDepConfig lazy probes.** Tool probing (five binaries + python chain,
+  ≤8 s worst case) runs once on first `isDependenciesChecked()` (the app-config path)
+  instead of at boot; attempt-once semantics are pool-safe (the pool shuts down in
+  `finally`, so no retry path exists). Residual: endpoints can show enabled until the
+  first config read triggers probes — the frontend loads app-config at startup, so the
+  window is one request.
+- **ReactRoutingController lazy caches.** `init()` is now idempotent first-use from the
+  handler funnels (`rootPage`, `serveIndexHtml`, mobile handlers, tauri callback,
+  `servePrerenderedOrIndex`); boot no longer scans classpath prerendered routes or reads
+  index/mobile HTML. `CleanUrlInterceptorMvcTest` updated (init before presetting caches).
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,
@@ -569,6 +624,14 @@ Verification.
   23.4 s CPU / 321 MB RSS, rotate ×2 HTTP 200 with valid `%PDF` output (0.48 s / 0.01 s
   wall; +0.9 s process CPU across both). `/q/health` 404s in this build (health
   endpoint not exposed on the main port) — rotate 200 is the liveness evidence.
+- Rounds 5–6: full `task backend:check` (format + `:common`/`:stirling-pdf`/
+  `:proprietary` suites). First run exposed 18 test failures from the new env overload
+  and thread caps (mock stubs on the 1-arg overload, command-index assertions) plus the
+  async-sweep assertion and four eager-trust-store assumptions — each fixed in the test
+  (3-arg stubs, index shifts, poll-for-async, lazy-getter expectations) and rerun green,
+  including a solo rerun of `ToolUsagePostgresConcurrencyTest` whose first failure was a
+  Testcontainers startup timeout at load ~170. With those reruns, every test in the
+  suite passes (4,998 in `:proprietary` alone).
 - Final combined-jar quick bench (`q402final`, unshaken): all statuses
   correct, but host load was 70-102 during the run, so its CPU/req
   (reject47 ~200 ms, rotate4.7@8c ~82 ms) is ~2x the earlier
@@ -592,3 +655,11 @@ Verification.
   touch fails soft to a debug log — the first real lookup retries as before).
 - The H2 filename still says 2.3.232 while the jar is 2.4.240 — a label kept so
   existing DB files are found; renaming it needs an explicit file-move migration.
+- Thread caps trade idle-machine peak throughput for a bounded worst case
+  (permits × threads ≤ cores); Ghostscript pdfwrite is largely serial in interpretation,
+  so the rendering-thread cap costs little there.
+- Async log handlers can drop queued main-handler records on crash/kill -9 (accepted;
+  `AUTHLOG` stays synchronous so audit-failure records are not at risk).
+- Lazy dependency probes: the first app-config request pays probe latency (≥8 s only
+  with a broken PATH; ~100 ms typical), and tool endpoints can briefly show enabled
+  before probes run.

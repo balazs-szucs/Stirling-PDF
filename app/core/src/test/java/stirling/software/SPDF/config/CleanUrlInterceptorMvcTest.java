@@ -36,6 +36,8 @@ class CleanUrlInterceptorMvcTest {
     void setUp() {
         controller = new ReactRoutingController();
         ReflectionTestUtils.setField(controller, "contextPath", "/");
+        // Handlers initialise lazily on first use; preset the caches only after init ran.
+        controller.init();
         ReflectionTestUtils.setField(controller, "cachedIndexHtml", SPA_HTML);
         ReflectionTestUtils.setField(controller, "indexHtmlExists", true);
         interceptor = new CleanUrlInterceptor();

@@ -174,6 +174,9 @@ class OCRControllerMoreTest {
         lenient().when(result.getRc()).thenReturn(rc);
         lenient().when(result.getMessages()).thenReturn(messages == null ? "" : messages);
         lenient().when(executor.runCommandWithOutputHandling(anyList())).thenReturn(result);
+        lenient()
+                .when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
+                .thenReturn(result);
         return executor;
     }
 
@@ -316,7 +319,8 @@ class OCRControllerMoreTest {
 
                 @SuppressWarnings("unchecked")
                 ArgumentCaptor<List<String>> cmd = ArgumentCaptor.forClass(List.class);
-                when(executor.runCommandWithOutputHandling(cmd.capture())).thenReturn(result);
+                when(executor.runCommandWithOutputHandling(cmd.capture(), any(), any()))
+                        .thenReturn(result);
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
                         .thenReturn(executor);
                 wr.when(
@@ -354,7 +358,8 @@ class OCRControllerMoreTest {
 
                 @SuppressWarnings("unchecked")
                 ArgumentCaptor<List<String>> cmd = ArgumentCaptor.forClass(List.class);
-                when(executor.runCommandWithOutputHandling(cmd.capture())).thenReturn(result);
+                when(executor.runCommandWithOutputHandling(cmd.capture(), any(), any()))
+                        .thenReturn(result);
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
                         .thenReturn(executor);
                 wr.when(() -> WebResponseUtils.pdfFileToWebResponse(any(), anyString()))
@@ -412,7 +417,7 @@ class OCRControllerMoreTest {
                 ProcessExecutorResult success = mock(ProcessExecutorResult.class);
                 when(success.getRc()).thenReturn(0);
 
-                when(executor.runCommandWithOutputHandling(anyList()))
+                when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
                         .thenReturn(failure)
                         .thenReturn(success);
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
@@ -423,7 +428,7 @@ class OCRControllerMoreTest {
                 ResponseEntity<Resource> response = ocrController.processPdfWithOCR(request);
 
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-                verify(executor, times(2)).runCommandWithOutputHandling(anyList());
+                verify(executor, times(2)).runCommandWithOutputHandling(anyList(), any(), any());
             }
         }
 
@@ -441,7 +446,7 @@ class OCRControllerMoreTest {
 
                 assertThatThrownBy(() -> ocrController.processPdfWithOCR(request))
                         .isInstanceOf(IOException.class);
-                verify(executor, times(1)).runCommandWithOutputHandling(anyList());
+                verify(executor, times(1)).runCommandWithOutputHandling(anyList(), any(), any());
             }
         }
 
@@ -454,7 +459,7 @@ class OCRControllerMoreTest {
 
             try (MockedStatic<ProcessExecutor> pe = Mockito.mockStatic(ProcessExecutor.class)) {
                 ProcessExecutor executor = mock(ProcessExecutor.class);
-                when(executor.runCommandWithOutputHandling(anyList()))
+                when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
                         .thenThrow(
                                 new IOException(
                                         "Command process failed with exit code 6. Error message:"
@@ -498,7 +503,7 @@ class OCRControllerMoreTest {
 
             try (MockedStatic<ProcessExecutor> pe = Mockito.mockStatic(ProcessExecutor.class)) {
                 ProcessExecutor executor = mock(ProcessExecutor.class);
-                when(executor.runCommandWithOutputHandling(anyList()))
+                when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
                         .thenThrow(new IOException("Command process failed with exit code 66."));
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
                         .thenReturn(executor);
@@ -526,7 +531,8 @@ class OCRControllerMoreTest {
 
                 @SuppressWarnings("unchecked")
                 ArgumentCaptor<List<String>> cmd = ArgumentCaptor.forClass(List.class);
-                when(executor.runCommandWithOutputHandling(cmd.capture())).thenReturn(result);
+                when(executor.runCommandWithOutputHandling(cmd.capture(), any(), any()))
+                        .thenReturn(result);
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
                         .thenReturn(executor);
                 wr.when(() -> WebResponseUtils.pdfFileToWebResponse(any(), anyString()))
@@ -548,7 +554,7 @@ class OCRControllerMoreTest {
 
             try (MockedStatic<ProcessExecutor> pe = Mockito.mockStatic(ProcessExecutor.class)) {
                 ProcessExecutor executor = mock(ProcessExecutor.class);
-                when(executor.runCommandWithOutputHandling(anyList()))
+                when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
                         .thenThrow(new IOException("Process timeout exceeded."));
                 pe.when(() -> ProcessExecutor.getInstance(Processes.OCR_MY_PDF))
                         .thenReturn(executor);
@@ -580,8 +586,9 @@ class OCRControllerMoreTest {
                         .thenAnswer(
                                 inv -> {
                                     List<String> cmd = inv.getArgument(0);
-                                    // gs command form: gs -sDEVICE=pdfwrite -dFILTERIMAGE -o out in
-                                    Path out = Path.of(cmd.get(4));
+                                    // gs command form: gs -dNumRenderingThreads=N
+                                    // -sDEVICE=pdfwrite -dFILTERIMAGE -o out in
+                                    Path out = Path.of(cmd.get(5));
                                     Files.writeString(out, "no-images-pdf");
                                     return gsResult;
                                 });

@@ -3,7 +3,9 @@ package stirling.software.SPDF.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -17,6 +19,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import stirling.software.common.model.ApplicationProperties;
+import stirling.software.common.service.JobQueue;
 import stirling.software.common.util.TempFileManager;
 import stirling.software.common.util.TempFileRegistry;
 import stirling.software.officeconvert.memory.Admission;
@@ -24,18 +27,20 @@ import stirling.software.officeconvert.topdf.OfficeToPdf;
 
 class OfficeToPdfServiceTest {
     private final OfficeToPdfService service =
-            new OfficeToPdfService(new ApplicationProperties(), null);
+            new OfficeToPdfService(new ApplicationProperties(), null, mock(JobQueue.class));
     private final Path input = Path.of("document.docx");
     private final Path output = Path.of("document.pdf");
 
     @ParameterizedTest
-    @CsvSource({"3, 3", "0, 0", "-2, 0"})
+    @CsvSource({"3, 3", "0, 7", "-2, 7"})
     void sessionLimitCapsOfficeConvertsQueue(int setting, int applied) {
         ApplicationProperties properties = new ApplicationProperties();
         properties.getProcessExecutor().getSessionLimit().setOfficeConvertSessionLimit(setting);
+        JobQueue jobQueue = mock(JobQueue.class);
+        when(jobQueue.configuredPermits()).thenReturn(7);
         ArgumentCaptor<Admission.Limits> limits = ArgumentCaptor.forClass(Admission.Limits.class);
         try (MockedStatic<Admission> admission = mockStatic(Admission.class)) {
-            new OfficeToPdfService(properties, null).applySessionLimit();
+            new OfficeToPdfService(properties, null, jobQueue).applySessionLimit();
             admission.verify(() -> Admission.configure(limits.capture()));
         }
         assertThat(limits.getValue().maxConcurrent()).isEqualTo(applied);
@@ -134,7 +139,9 @@ class OfficeToPdfServiceTest {
         properties.getSystem().getTempFileManagement().setBaseTmpDir(dir.toString());
         var html =
                 new OfficeToPdfService(
-                        properties, new TempFileManager(new TempFileRegistry(), properties));
+                        properties,
+                        new TempFileManager(new TempFileRegistry(), properties),
+                        mock(JobQueue.class));
         try (MockedStatic<OfficeToPdf> engine = mockStatic(OfficeToPdf.class)) {
             ArgumentCaptor<Path> in = ArgumentCaptor.forClass(Path.class);
             ArgumentCaptor<OfficeToPdf.Options> options =

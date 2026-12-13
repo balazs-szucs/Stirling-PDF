@@ -39,7 +39,6 @@ import org.w3c.dom.NodeList;
 
 import io.quarkus.runtime.Startup;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 
@@ -69,6 +68,10 @@ public class CertificateValidationService {
 
     // Separate trust stores: signing vs TLS
     private KeyStore signingTrustAnchors; // AATL/EUTL + server cert for PDF signing
+
+    // First-use init: parsing the Mozilla/system trust stores must not tax boot for
+    // deployments that never validate a signature; failures retry on the next call.
+    private volatile boolean trustStoreInitialised;
     private final ServerCertificateServiceInterface serverCertificateService;
     private final ApplicationProperties applicationProperties;
 
@@ -103,7 +106,26 @@ public class CertificateValidationService {
         this.applicationProperties = applicationProperties;
     }
 
-    @PostConstruct
+    private void ensureTrustStoreInitialised() {
+        if (trustStoreInitialised) {
+            return;
+        }
+        synchronized (this) {
+            // A preset store counts as initialised; a failed load resets to null so the
+            // next call retries from a clean store instead of using partial anchors.
+            if (trustStoreInitialised || signingTrustAnchors != null) {
+                return;
+            }
+            try {
+                initializeTrustStore();
+            } catch (Exception e) {
+                signingTrustAnchors = null;
+                throw new IllegalStateException("Failed to initialise signing trust store", e);
+            }
+            trustStoreInitialised = true;
+        }
+    }
+
     private void initializeTrustStore() throws Exception {
         signingTrustAnchors = KeyStore.getInstance(KeyStore.getDefaultType());
         signingTrustAnchors.load(null, null);
@@ -146,6 +168,7 @@ public class CertificateValidationService {
             Date validationTime)
             throws GeneralSecurityException {
 
+        ensureTrustStoreInitialised();
         // Build trust anchors
         Set<TrustAnchor> anchors = new HashSet<>();
         if (customTrustAnchor != null) {
@@ -894,6 +917,7 @@ public class CertificateValidationService {
 
     /** Get signing trust store */
     public KeyStore getSigningTrustStore() {
+        ensureTrustStoreInitialised();
         return signingTrustAnchors;
     }
 }

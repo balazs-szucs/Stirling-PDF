@@ -14,7 +14,6 @@ import java.util.stream.Collectors;
 
 import io.quarkus.runtime.Startup;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +36,7 @@ public class ExternalAppDepConfig {
 
     private final EndpointConfiguration endpointConfiguration;
     private volatile boolean dependenciesChecked = false;
+    private volatile boolean checkAttempted = false;
 
     private final boolean isWindows =
             System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
@@ -68,11 +68,30 @@ public class ExternalAppDepConfig {
     }
 
     public boolean isDependenciesChecked() {
+        checkDependencies();
         return dependenciesChecked;
     }
 
-    @PostConstruct
+    /**
+     * Probes external tools and disables groups for missing ones. Runs once, on first use ({@link
+     * #isDependenciesChecked()}) instead of at boot: process probes must not tax startup when every
+     * tool is present. The attempt flag is set before probing because the pool is shut down in
+     * {@code finally} and a retry would fail on it.
+     */
     public void checkDependencies() {
+        if (checkAttempted) {
+            return;
+        }
+        synchronized (this) {
+            if (checkAttempted) {
+                return;
+            }
+            checkAttempted = true;
+            runDependencyChecks();
+        }
+    }
+
+    private void runDependencyChecks() {
         try {
             // core checks in parallel
             List<Callable<Void>> tasks =

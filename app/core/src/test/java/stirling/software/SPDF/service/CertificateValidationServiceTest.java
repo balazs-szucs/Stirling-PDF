@@ -249,10 +249,11 @@ class CertificateValidationServiceTest {
     }
 
     @Test
-    void testGetSigningTrustStore_NullWithoutPostConstruct() {
-        // @PostConstruct is not called in unit tests, so signingTrustAnchors is null
+    void testGetSigningTrustStore_InitialisesOnFirstUse() {
+        // Trust-store loading is lazy: the getter initialises on first use (all trust
+        // sources are mocked off in setUp, so the store is empty but present)
         KeyStore trustStore = validationService.getSigningTrustStore();
-        assertNull(trustStore);
+        assertNotNull(trustStore);
     }
 
     @Test
@@ -286,8 +287,8 @@ class CertificateValidationServiceTest {
         CertificateValidationService svc =
                 new CertificateValidationService(null, applicationProperties);
         assertNotNull(svc);
-        // @PostConstruct not invoked in unit tests, trust store remains null
-        assertNull(svc.getSigningTrustStore());
+        // Trust-store loading is lazy (first use), and all sources are mocked off here
+        assertNotNull(svc.getSigningTrustStore());
     }
 
     @Test

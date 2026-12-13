@@ -98,6 +98,11 @@ public class RepairController {
                 try {
                     List<String> gsCommand = new ArrayList<>();
                     gsCommand.add("gs");
+                    gsCommand.add(
+                            "-dNumRenderingThreads="
+                                    + ProcessExecutor.getInstance(
+                                                    ProcessExecutor.Processes.GHOSTSCRIPT)
+                                            .threadBudget());
                     gsCommand.add("-o");
                     gsCommand.add(tempOutputFile.getPath().toString());
                     gsCommand.add("-sDEVICE=pdfwrite");

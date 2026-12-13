@@ -158,7 +158,8 @@ class ConvertImgPDFControllerExtraTest {
             ProcessExecutorResult procResult = Mockito.mock(ProcessExecutorResult.class);
             Mockito.when(procResult.getMessages()).thenReturn("no output");
             ProcessExecutor executor = Mockito.mock(ProcessExecutor.class);
-            Mockito.when(executor.runCommandWithOutputHandling(anyList())).thenReturn(procResult);
+            Mockito.when(executor.runCommandWithOutputHandling(anyList(), any(), any()))
+                    .thenReturn(procResult);
 
             // parsePageList/generateFilename are stubbed so rearrangePdfPages runs without
             // touching the real installation path for script extraction.

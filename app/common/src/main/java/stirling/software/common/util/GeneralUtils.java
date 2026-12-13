@@ -1294,6 +1294,10 @@ public class GeneralUtils {
 
             List<String> command = new ArrayList<>();
             command.add("gs");
+            command.add(
+                    "-dNumRenderingThreads="
+                            + ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT)
+                                    .threadBudget());
             command.add("-sDEVICE=pdfwrite");
             command.add("-dPDFSETTINGS=/ebook");
             command.add("-dFastWebView=true");

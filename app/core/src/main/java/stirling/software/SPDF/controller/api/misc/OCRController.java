@@ -359,6 +359,13 @@ public class OCRController {
         }
         command.add("--invalidate-digital-signatures");
 
+        // Cap total worker threads across concurrent runs at the core count; each worker's
+        // tesseract is pinned to one OpenMP thread by runOcrMyPdf's env. The Errno-38 retry
+        // below appends --jobs 1, which wins as the last occurrence.
+        int jobs = ProcessExecutor.getInstance(ProcessExecutor.Processes.OCR_MY_PDF).threadBudget();
+        command.add("--jobs");
+        command.add(String.valueOf(jobs));
+
         command.addAll(
                 Arrays.asList(
                         "--language",
@@ -387,6 +394,10 @@ public class OCRController {
                 List<String> gsCommand =
                         Arrays.asList(
                                 "gs",
+                                "-dNumRenderingThreads="
+                                        + ProcessExecutor.getInstance(
+                                                        ProcessExecutor.Processes.GHOSTSCRIPT)
+                                                .threadBudget(),
                                 "-sDEVICE=pdfwrite",
                                 "-dFILTERIMAGE",
                                 "-o",
@@ -411,9 +422,15 @@ public class OCRController {
             throws IOException, InterruptedException {
         ProcessExecutorResult result;
         try {
+            // One OpenMP thread per OCRmyPDF worker (workers inherit this env and pass it to
+            // tesseract): total tesseract threads stay bounded by --jobs x permits.
             result =
                     ProcessExecutor.getInstance(ProcessExecutor.Processes.OCR_MY_PDF)
-                            .runCommandWithOutputHandling(command);
+                            .runCommandWithOutputHandling(
+                                    command,
+                                    null,
+                                    java.util.Map.of(
+                                            "OMP_THREAD_LIMIT", "1", "OMP_NUM_THREADS", "1"));
         } catch (IOException e) {
             if (exitCodeOf(e) == OCRMYPDF_PRIOR_OCR_FOUND) {
                 throw priorTextFoundException();

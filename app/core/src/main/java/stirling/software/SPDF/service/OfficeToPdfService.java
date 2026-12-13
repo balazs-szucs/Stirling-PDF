@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import stirling.software.common.model.ApplicationProperties;
+import stirling.software.common.service.JobQueue;
 import stirling.software.common.util.ExceptionUtils;
 import stirling.software.common.util.TempFile;
 import stirling.software.common.util.TempFileManager;
@@ -40,6 +41,7 @@ public class OfficeToPdfService {
 
     private final ApplicationProperties applicationProperties;
     private final TempFileManager tempFileManager;
+    private final JobQueue jobQueue;
 
     /** Packages may use their own assets; local files and network resources remain inaccessible. */
     public byte[] convertHtml(byte[] html, boolean packaged) throws IOException {
@@ -67,16 +69,17 @@ public class OfficeToPdfService {
 
     /**
      * Office Convert's single queue serves every conversion module, so one setting caps them all.
+     * Auto (0) matches the job queue's permit count: sync conversions bypass JobQueue, so the
+     * library's 2x-cores default would let both paths oversubscribe cores at once.
      */
     @PostConstruct
     void applySessionLimit() {
-        int limit =
-                Math.max(
-                        0,
-                        applicationProperties
-                                .getProcessExecutor()
-                                .getSessionLimit()
-                                .getOfficeConvertSessionLimit());
+        int setting =
+                applicationProperties
+                        .getProcessExecutor()
+                        .getSessionLimit()
+                        .getOfficeConvertSessionLimit();
+        int limit = setting > 0 ? setting : jobQueue.configuredPermits();
         Admission.Limits defaults = Admission.Limits.defaults();
         Admission.configure(
                 new Admission.Limits(

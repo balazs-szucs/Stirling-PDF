@@ -168,7 +168,7 @@ class TempFileCleanupServiceMoreTest {
 
         @Test
         @DisplayName("runs startup cleanup when enabled")
-        void runsStartupCleanupWhenEnabled() throws IOException {
+        void runsStartupCleanupWhenEnabled() throws Exception {
             when(tempFileManagement.isStartupCleanup()).thenReturn(true);
             when(registry.contains(any(File.class))).thenReturn(false);
 
@@ -178,6 +178,11 @@ class TempFileCleanupServiceMoreTest {
 
             withJvmTmpDir(tempDir.resolve("jvm-tmp-cleanup"), cleanupService::init);
 
+            // Startup cleanup runs on a daemon thread off the boot path; wait for it to land.
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+            while (Files.exists(stale) && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
             assertThat(Files.exists(stale)).isFalse();
         }
     }

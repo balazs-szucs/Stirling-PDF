@@ -18,7 +18,6 @@ import org.jboss.resteasy.reactive.RestPath;
 
 import io.quarkus.runtime.Startup;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.GET;
@@ -96,8 +95,27 @@ public class ReactRoutingController {
     private String cachedMobileSignHtml;
     private boolean mobileSignHtmlExists = false;
 
-    @PostConstruct
+    // First-use init: classpath scans and file reads must not tax boot; handlers call
+    // init(), which is idempotent, before reading the caches.
+    private volatile boolean initialized;
+
     public void init() {
+        if (initialized) {
+            return;
+        }
+        synchronized (this) {
+            if (initialized) {
+                return;
+            }
+            try {
+                initCaches();
+            } finally {
+                initialized = true;
+            }
+        }
+    }
+
+    private void initCaches() {
         log.debug("Static files custom path: {}", InstallationPathConfig.getStaticPath());
 
         // Always initialize callback HTML (used for OAuth desktop flow)
@@ -202,6 +220,7 @@ public class ReactRoutingController {
     // back to the generic index.html shell when no prerendered page exists.
     private ResponseEntity<String> servePrerenderedOrIndex(
             HttpServletRequest request, String... segments) {
+        init();
         String html = lookupPrerendered(segments);
         if (html != null) {
             return ResponseEntity.ok()
@@ -340,6 +359,7 @@ public class ReactRoutingController {
     }
 
     private ResponseEntity<String> rootPage(HttpServletRequest request) {
+        init();
         // Swap ONLY the root page for SaaS. SPA entry points that delegate to serveIndexHtml
         // (/auth/callback, /share/{token}, forwarded routes) keep serving the normal shell.
         if (saasLandingExists && cachedSaasLandingHtml != null) {
@@ -352,6 +372,7 @@ public class ReactRoutingController {
     }
 
     public ResponseEntity<String> serveIndexHtml(HttpServletRequest request) {
+        init();
         try {
             if (indexHtmlExists && cachedIndexHtml != null) {
                 return ResponseEntity.ok()
@@ -391,6 +412,7 @@ public class ReactRoutingController {
     @jakarta.ws.rs.Path("/mobile-scanner")
     @jakarta.ws.rs.Produces(MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> serveMobileScanner(@Context HttpServletRequest request) {
+        init();
         if (isDesktopMode() && mobileUploadHtmlExists) {
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noCache().mustRevalidate())
@@ -404,6 +426,7 @@ public class ReactRoutingController {
     @jakarta.ws.rs.Path("/mobile-sign")
     @jakarta.ws.rs.Produces(MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> serveMobileSign(@Context HttpServletRequest request) {
+        init();
         if (isDesktopMode() && mobileSignHtmlExists) {
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noCache().mustRevalidate())
@@ -417,7 +440,7 @@ public class ReactRoutingController {
     @jakarta.ws.rs.Path("/auth/callback/tauri")
     @jakarta.ws.rs.Produces(MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> serveTauriAuthCallback(@Context HttpServletRequest request) {
-        // cachedCallbackHtml is always initialized in @PostConstruct
+        init();
         return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(cachedCallbackHtml);
     }
 

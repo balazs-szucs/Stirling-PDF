@@ -161,11 +161,7 @@ public class JobQueue {
     public void start() {
         log.debug("Starting JobQueue lifecycle");
         if (!running) {
-            int permits =
-                    maxConcurrentJobs > 0
-                            ? maxConcurrentJobs
-                            : Math.max(1, Runtime.getRuntime().availableProcessors());
-            concurrencyLimit = new Semaphore(permits);
+            concurrencyLimit = new Semaphore(configuredPermits());
             initializeSchedulers();
             running = true;
         }
@@ -188,6 +184,16 @@ public class JobQueue {
      */
     public java.util.concurrent.Semaphore jobPermits() {
         return concurrencyLimit;
+    }
+
+    /**
+     * Configured permit count (setting, or one per core) regardless of lifecycle state, for callers
+     * that must align their own concurrency cap with the job queue's at startup.
+     */
+    public int configuredPermits() {
+        return maxConcurrentJobs > 0
+                ? maxConcurrentJobs
+                : Math.max(1, Runtime.getRuntime().availableProcessors());
     }
 
     /**

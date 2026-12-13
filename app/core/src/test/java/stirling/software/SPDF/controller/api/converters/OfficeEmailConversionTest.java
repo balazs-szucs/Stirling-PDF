@@ -50,7 +50,7 @@ class OfficeEmailConversionTest {
     void setUp() {
         properties.getSystem().getTempFileManagement().setBaseTmpDir(dir.toString());
         var tempFiles = new TempFileManager(new TempFileRegistry(), properties);
-        toPdf = spy(new OfficeToPdfService(properties, tempFiles));
+        toPdf = spy(new OfficeToPdfService(properties, tempFiles, null));
         controller =
                 new ConvertEmlToPDF(
                         factory,
