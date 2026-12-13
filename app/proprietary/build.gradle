@@ -31,6 +31,9 @@ dependencies {
     api 'org.eclipse.angus:angus-mail'
     // Valkey backplane talks to Lettuce directly; commons-pool2 backs the optional connection pool.
     implementation 'io.lettuce:lettuce-core:7.5.2.RELEASE'
+    // Optional Lettuce metrics dep; without it native-image build-time init of the pause
+    // detector fails (its native-image.properties forces build-time init of that class).
+    implementation 'org.latencyutils:LatencyUtils:2.0.3'
     implementation 'org.apache.commons:commons-pool2:2.13.1'
     api 'io.quarkus:quarkus-elytron-security-common'
     // SAML 2.0 service provider built directly on OpenSAML 5

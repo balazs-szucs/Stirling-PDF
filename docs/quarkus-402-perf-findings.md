@@ -369,6 +369,79 @@ them out is a product decision affecting the standalone jar.
   recipes in the fleet findings (this doc's round-3 notes + part-2 backlog).
 
 
+
+## Native (GraalVM/Mandrel) desktop spike
+
+Goal: bootable native binary for the desktop backend (jlink today).
+Environment: local Oracle GraalVM 25.0.4 does **not** work — Quarkus 4.0.2's
+runner feature calls a Mandrel-only SVM API
+(`registerBuildTimeIndyIncludeList` NoSuchMethodError). Working path:
+`-Dquarkus.native.container-build=true` (Mandrel builder image, linux-arm64)
+with `-Dquarkus.package.jar.enabled=false` (explicit `jar.type=uber-jar`
+otherwise conflicts: "Outputting both native and JAR packages").
+
+Blockers cleared, in order (all via command-line
+`--initialize-at-run-time` except the first):
+
+1. Lettuce pause detector NoClassDefFoundError (optional LatencyUtils
+   missing) — fixed properly by adding `org.latencyutils:LatencyUtils:2.0.3`
+   to `app/proprietary/build.gradle`.
+2. `OnnxFormDetector` build-time init (ORT absent): runtime-init. Analysis
+   then needs `ai.onnxruntime.OrtException` present → bundle ORT
+   (`-PbundleOnnxRuntime=true`, as Docker does) + runtime-init
+   `ai.onnxruntime.OrtEnvironment`. Form detection itself stays unavailable
+   in native (JNI extraction does not work in native images) — same as
+   today's desktop jar without bundled ORT.
+3. commons-logging `Log4JLogger` (log4j1 absent): runtime-init.
+4. Lettuce `DefaultClientResources.create()` captured a Netty
+   `DnsNameResolverBuilder` instance into the image heap via a synthetic
+   bean factory. Netty's own properties force that builder to RUN_TIME and
+   GraalVM's suggested BUILD_TIME flag conflicts with them. What works:
+   runtime-init on `DefaultClientResources` + its `Builder` (prevents the
+   build-time instantiation path).
+5. `SecureRandom` instance in image heap (static fields): runtime-init sweep
+   over all 23 Stirling classes holding static
+   SecureRandom/HttpClient/Executor/Random state (collected by grep).
+6. commons-compress Zstd classes (optional zstd-jni absent): runtime-init.
+7. `IssuerDiscoveryProbe` held cloud-metadata `InetAddress` instances in a
+   static `Set` (the Dec report's unnamed build-11 channel): fixed in code —
+   literals are resolved per check, no static address instances remain.
+8. JJWT `io.jsonwebtoken.impl.security.Randoms` static SecureRandom:
+   runtime-init (library class, same pattern as #5).
+9. POI `RandomSingleton`, XSLF/XSSF class-initializer XMLBeans cast failures:
+   runtime-init at package scope (`org.apache.poi.`, `org.apache.xmlbeans.`).
+10. AWT `FontManager` captured at build time via a SmallRye-Config error
+    message formatting path (`String.format` → `java.awt.Font.toString` →
+    `SunFontManager` init → TrueTypeFont `FileChannel` in heap):
+    runtime-init `sun.font.FontFamily`/`sun.font.SunFontManager`.
+
+**Current wall (build 18):** `XMLBeans DocumentFactory` instance in the image
+heap, created by `XSSFWorkbook.<init>` reachable from a Quarkus-recorded
+static root (`FormFillController.extractXlsx`). Package runtime-init does not
+stop build-time constructor execution from synthetic bean factories; the
+follow-up is to find why that path executes at build time (or exclude it via
+build-time bean registration config). Every blocker so far has a known
+flag/code fix; a linked binary was not produced in this spike (18 builds).
+The full accumulated flag list from the furthest build is in the bench
+scratchpad (`native-args.txt`, `native-build18.log`).
+
+Builds 7→11 reached 26,053 reachable types (vs ~75k in the Dec report's
+Mandrel attempts — tree-shaking plus current augmentation trims the graph).
+Each late-stage retry costs ~12 min of container compilation, so remaining
+blockers after #6 are being iterated sparingly. The flag set that got
+furthest is recorded in the build logs under the bench scratchpad
+(`native-build*.log`); for a real desktop native target the flags belong in
+the desktop build (`-Dquarkus.native.additional-build-args` in
+`.taskfiles/desktop.yml` or a `META-INF/native-image` config in the app),
+with per-OS Mandrel on CI runners (macOS arm64 binary cannot come from the
+Linux container build used here).
+
+If a binary links: smoke = boot in linux/arm64 container with staged
+linux-arm64 JPDFium natives on `java.library.path`, rotate + merge curls,
+boot/RSS vs jlink baseline (66 MB runtime + 195 MB jar, ~42 s cold start
+measured under load in the fleet audit).
+
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,

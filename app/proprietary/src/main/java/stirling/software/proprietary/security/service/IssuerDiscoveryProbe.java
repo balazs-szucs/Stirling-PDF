@@ -10,7 +10,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
-import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -28,7 +27,9 @@ public class IssuerDiscoveryProbe {
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final String DISCOVERY_PATH = "/.well-known/openid-configuration";
     private static final int MAX_DOCUMENT_BYTES = 256 * 1024; // real documents are a few KB
-    private static final Set<InetAddress> METADATA_ADDRESSES = metadataAddresses();
+    // IP literals, resolved per check: keeping InetAddress instances in a static field puts
+    // them in the GraalVM image heap, which native-image rejects.
+    private static final String[] METADATA_ADDRESS_LITERALS = {"100.100.100.200", "fd00:ec2::254"};
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -114,7 +115,7 @@ public class IssuerDiscoveryProbe {
             if (address.isLinkLocalAddress()
                     || address.isAnyLocalAddress()
                     || address.isMulticastAddress()
-                    || METADATA_ADDRESSES.contains(address)) {
+                    || isMetadataAddress(address)) {
                 return true;
             }
         }
@@ -122,13 +123,16 @@ public class IssuerDiscoveryProbe {
     }
 
     /** Metadata services that are not link-local, so the address-class checks miss them. */
-    private static Set<InetAddress> metadataAddresses() {
-        try {
-            return Set.of(
-                    InetAddress.getByName("100.100.100.200"), // Alibaba Cloud
-                    InetAddress.getByName("fd00:ec2::254")); // AWS IMDS over IPv6
-        } catch (UnknownHostException e) {
-            throw new IllegalStateException("IP literals do not resolve", e);
+    private static boolean isMetadataAddress(InetAddress address) {
+        for (String literal : METADATA_ADDRESS_LITERALS) {
+            try {
+                if (InetAddress.getByName(literal).equals(address)) {
+                    return true;
+                }
+            } catch (UnknownHostException ignored) {
+                // IP literals always resolve; a miss here just means no match.
+            }
         }
+        return false;
     }
 }
