@@ -12,6 +12,7 @@ dependencies {
     }
 
     implementation project(':common')
+    testImplementation "com.tngtech.archunit:archunit-junit5:${archunitVersion}"
     implementation ('org.telegram:telegrambots:6.9.7.1') {
         // Grizzly server + Jersey JAX-RS stack: only used for webhook mode;
         // Stirling-PDF uses long-polling mode so these are dead weight (~3 MB)
