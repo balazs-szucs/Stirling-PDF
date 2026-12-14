@@ -533,6 +533,29 @@ linux-arm64 JPDFium natives on `java.library.path`, rotate + merge curls,
 boot/RSS vs jlink baseline (66 MB runtime + 195 MB jar, ~42 s cold start
 measured under load in the fleet audit).
 
+**Builds 44–55 (harvest resumed, paused at parse stage):** with the codified
+`native-image.properties` in place, heap-verifier failures now iterate in ~90 s
+(container analysis cache warm). Harvested into the properties file, each verified
+by the next named failure: `sun.awt.SunHints$Key`, `sun.awt.SunHints$LCDContrastKey`,
+`java.awt.Rectangle`, `javax.imageio.ImageTypeSpecifier`, `java.awt.Color`,
+`java.awt.SystemColor` (all build-time-init), and run-time-init for
+`officeconvert...Encryption` (embedded `SecureRandom`), Batik
+`DefaultFontFamilyResolver` (embeds an `AWTGVTFont` list). Heap verification now
+PASSES with this config. The blocker moved to parse stage: unresolved elements
+for optional dependencies absent from the image classpath (and absent on the JVM
+classpath too — verified in the Gradle caches), reported because the referencing
+classes are registered for linking at build time:
+`OriginalSmimeDetailsImpl` (simple-java-mail smime), veraPDF
+`StaticContainers` (wcag-algorithms), AWS CRT `CRC64NVME`, plus method-level
+skews (`LogFactoryImpl.handleThrowable`, commons-compress zstd ctor,
+mbassy `ElFilter.isELAvailable`, coveo `SamlClient.setSPKeys`). Neither
+run-time-init (properties or CLI position) nor
+`-H:+ReportUnsupportedElementsAtRuntime` suppresses parse-time unresolved
+errors. Finishing requires deliberate dependency work — add the missing
+artifacts (wcag-algorithms, smime-support, aws-crt checksums) or align the
+skewed versions — scheduled as its own change, not more blind iterations.
+No binary linked; desktop task wiring still pending on top of this.
+
 
 ## Round 4: fleet follow-through (implemented)
 
