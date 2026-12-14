@@ -5,6 +5,7 @@ import jakarta.inject.Named;
 
 import stirling.software.common.model.enumeration.Role;
 import stirling.software.common.security.Authentication;
+import stirling.software.proprietary.security.model.ApiKeyAuthenticationToken;
 
 /** Authorization predicates for endpoints that must only be callable by a real user. */
 @ApplicationScoped
@@ -26,6 +27,7 @@ public class PrincipalPolicy {
         return authentication != null
                 && authentication.isAuthenticated()
                 && !"anonymousUser".equals(authentication.getName())
+                && !(authentication instanceof ApiKeyAuthenticationToken)
                 && !isInternalApiUser(authentication);
     }
 }

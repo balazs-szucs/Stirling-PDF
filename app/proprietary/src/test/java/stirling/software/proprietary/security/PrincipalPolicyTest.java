@@ -12,6 +12,7 @@ import stirling.software.common.security.AnonymousAuthenticationToken;
 import stirling.software.common.security.Authentication;
 import stirling.software.common.security.SimpleGrantedAuthority;
 import stirling.software.common.security.UsernamePasswordAuthenticationToken;
+import stirling.software.proprietary.security.model.ApiKeyAuthenticationToken;
 
 class PrincipalPolicyTest {
 
@@ -85,6 +86,18 @@ class PrincipalPolicyTest {
                         new SimpleGrantedAuthority(Role.USER.getRoleId()),
                         new SimpleGrantedAuthority(Role.INTERNAL_API_USER.getRoleId()));
 
+        assertFalse(policy.isHumanUser(authentication));
+    }
+
+    @Test
+    void rejectsApiKeyAuthentication() {
+        Authentication authentication =
+                new ApiKeyAuthenticationToken(
+                        "peter",
+                        "raw-key",
+                        List.of(new SimpleGrantedAuthority(Role.USER.getRoleId())));
+
+        assertTrue(authentication.isAuthenticated());
         assertFalse(policy.isHumanUser(authentication));
     }
 
