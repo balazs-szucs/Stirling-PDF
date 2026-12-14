@@ -58,8 +58,9 @@ dependencies {
         // ${project.prerequisites.maven} placeholder.
         exclude group: 'org.jacoco', module: 'jacoco-maven-plugin'
     }
-    // mbassador's optional EL API and saml-client 5's old shibboleth utilities package.
-    implementation 'javax.el:javax.el-api:2.2.5'
+    // mbassador's optional javax.el API (Tomcat 9 supplies the javax.* namespace under Apache 2.0;
+    // javax.el:javax.el-api is CDDL+GPL) and saml-client 5's old shibboleth utilities package.
+    implementation 'org.apache.tomcat.embed:tomcat-embed-el:9.0.125'
     implementation 'net.shibboleth.utilities:java-support:8.0.0'
     // CVE-2025-66453: Explicit rhino 1.7.15 to override verapdf's 1.7.13
     implementation "org.mozilla:rhino:${rhinoVersion}"
