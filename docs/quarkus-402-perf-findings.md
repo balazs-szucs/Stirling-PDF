@@ -1196,3 +1196,79 @@ ABBA runs; treat absolute wall time as noisy.
 Round 10 artifact measurements: jar 225,527,590 B (vs 234,180,444 B baseline),
 cold boot 3.435 s / 3.224 s in the two smoke runs, OpenAPI doc 3,764,163 B; no
 single-run wall-clock performance claim is made.
+
+## Round 11: fleet-3 unexplored-area research and first implementation batch (Dec 2026)
+
+A third 100-agent research fleet covered areas Rounds 1–10 had not examined (PDF
+cryptography/signing/redaction/forms/metadata, Quarkus extension/CDI/config/test
+architecture, Spring-shim retirement, auth/session/MFA/OIDC/SAML/SCIM, key management,
+SSRF/subprocess/archive safety, React/PDF.js/IndexedDB/Tauri/PWA, Gradle/CI/container/
+release/SBOM, static analysis, mutation/fuzzing, JobQueue/locks/caching, HTTP clients,
+workflow/MCP/storage/email/serialization, architecture governance), comparing Keycloak,
+Quarkus, Spring/Hibernate, PDFBox/Tika/FOP/iText/veraPDF, Micronaut, Gotenberg/
+JODConverter, Paperless-ngx, OpenSearch, Standard Webhooks, Cerbos/OPA and others.
+Each report is an evidence file under the bench scratchpad (`fleet3/area-01.md` …
+`area-100.md`, indexed by `SYNTHESIS_INDEX.md`); this section records only what was
+implemented here. Everything else remains a scoped backlog, not scheduled work.
+
+Implemented in this batch, each with its own commit and targeted tests:
+
+- **Metrics allowlist** (areas 32/84): `MetricsConfig` no longer denies every meter
+  except `http.requests`/`stirling.mcp.*`; cluster, scheduler and JVM families are
+  allowed again (scheduler metrics were enabled in Round 9 but invisible on the
+  scrape), unknown meters still denied. `MetricsConfigTest` asserts registration.
+- **Settings fail-closed** (18): malformed/unreadable `settings.yml` now fails startup
+  instead of returning an empty config source that silently drops every setting
+  (a missing file still yields an empty source, as covered by existing tests).
+- **ZIP budgets everywhere** (14/48/98): one shared `ZipBombGuard.Budget` now bounds
+  `ZipExtractionUtils` recursion, Markdown-ZIP extraction and CSV entry reads;
+  `readAllBytes` on untrusted entries is gone from those paths.
+- **Mail trust default** (97, partial): `mail.smtp.ssl.trust="*"` is no longer the
+  default; the JVM truststore applies unless an operator explicitly lists a host.
+  STARTTLS-required defaults and `/send-email` hardening are not in this batch.
+- **TOTP replay handling** (42, partial): MFA writes are transactional, malformed
+  stored replay steps fail closed, and login-path MFA writes no longer trigger a
+  full H2 `SCRIPT` export. Secret-at-rest encryption and recovery codes remain.
+- **Bounded XMP fallback** (08, partial): the PDF-info endpoint no longer reads an
+  unbounded raw XMP packet on parse failure; oversized packets are omitted.
+- **Compress qpdf dedupe** (13, partial): when qpdf compression already ran with
+  normalize/linearize flags, the second qpdf finishing rewrite is skipped.
+- **Static Vary/compression** (29, partial): precompressed handlers always emit
+  `Vary: Accept-Encoding` (including identity/304/416), and `problem+json`/CSV/XML/
+  JavaScript join the compression media types. Range/If-Range centralization and
+  ProblemDetail multipart mapping remain.
+- **Database import integrity** (26, partial): H2 `RUNSCRIPT` failures now propagate
+  instead of being logged and reported as a successful import. Quiescing,
+  PostgreSQL backup semantics and cluster+H2 rejection remain.
+- **PDFBox preflight removal** (03, partial): the unused `pdfbox:preflight`
+  dependencies (no production imports; veraPDF owns validation) and their trivial
+  test are gone. PDF/A-4 and the unified veraPDF service remain.
+- **Tibetan locale reachable** (61, partial): canonical `bo-CN` replaces the
+  unreachable `zh-BO` registration (legacy inputs still map to `bo-CN`, orphaned
+  folder removed); locale-folder reachability is now test-enforced.
+- **CI secret range scan** (51/85, partial): `pre_commit.yml` installs the pinned
+  gitleaks binary and scans the actual PR/merge-group commit range, closing the
+  staged-only no-op on clean checkouts. CodeQL/Trivy/SBOM remain.
+
+**Verification:** targeted suites pass for every touched class (`MetricsConfigTest`,
+`ApplicationPropertiesDynamicYamlPropertySourceTest`, `ZipExtractionUtilsTest`,
+`ExtractCSVControllerMoreTest`, `ConvertMarkdownToPdf*Test`, `MailConfigTest`,
+`MfaServiceTest`, `AuthControllerMfaTest`, `GetInfoOnPDFMoreTest`,
+`CompressControllerMoreTest`, `WebMvcConfigTest`, `DatabaseServiceMoreTest`,
+`ConvertPDFToPDFATest`; frontend `languages`/`translation*`/`missingTranslations`
+222 tests + core `tsc` clean). A full `spotlessCheck test --rerun-tasks` rerun was
+attempted and aborted by host `No space left on device` from concurrent sessions
+(data volume at 99%); it is not claimed green here. Gitleaks 8.30.0 range scan
+verified locally (`HEAD~1..HEAD`, no leaks).
+
+**Deferred fleet-3 backlog (not implemented):** post-redaction verifier and residue
+cleanup (06), session/JWT revocation and shared login throttle (40), RFC 3161 token
+verification and PAdES/DSS/LTV (02), cluster-coherent Hibernate L2 policy (24),
+connect-time SSRF resolver (47/91), Tauri CSP/capability narrowing (63/68), Quarkus
+extension bean pruning and `@QuarkusTest` layer (16/19), `@PreAuthorize` →
+`@PermissionsAllowed` migration (36), CDI holder collapse (17), JPDFium worker
+isolation (05), PDF/A-4/unified veraPDF (03), OCR language/sandbox service (04),
+AcroForm XFA/Unicode appearances (07), SBOM/dependency verification/reproducibility
+(50/77/78), Error Prone/NullAway/SpotBugs and PIT/Jazzer (81/82), durable JobQueue/
+outbox and fencing tokens (86/87/92), and the frontend worker/IndexedDB/bundle items
+(56–70). None were re-litigated where Rounds 1–10 had already decided them.
