@@ -53,17 +53,14 @@ class MockIntersectionObserver {
 
   trigger(entries: Array<{ target: Element; isIntersecting: boolean }>) {
     this.callback(
-      entries.map(
-        (entry) =>
-          ({
-            ...entry,
-            intersectionRatio: entry.isIntersecting ? 1 : 0,
-            boundingClientRect: {} as DOMRectReadOnly,
-            intersectionRect: {} as DOMRectReadOnly,
-            rootBounds: null,
-            time: 0,
-          }) as IntersectionObserverEntry,
-      ),
+      entries.map((entry) => ({
+        ...entry,
+        intersectionRatio: entry.isIntersecting ? 1 : 0,
+        boundingClientRect: {} as DOMRectReadOnly,
+        intersectionRect: {} as DOMRectReadOnly,
+        rootBounds: null,
+        time: 0,
+      })),
       this as unknown as IntersectionObserver,
     );
   }
