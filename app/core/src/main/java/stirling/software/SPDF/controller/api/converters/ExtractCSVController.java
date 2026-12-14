@@ -33,6 +33,7 @@ import stirling.software.common.util.GeneralUtils;
 import stirling.software.common.util.TempFile;
 import stirling.software.common.util.TempFileManager;
 import stirling.software.common.util.WebResponseUtils;
+import stirling.software.common.util.ZipBombGuard;
 import stirling.software.common.web.MediaType;
 import stirling.software.common.web.ResponseEntity;
 import stirling.software.officeconvert.OfficeConvert;
@@ -128,11 +129,12 @@ public class ExtractCSVController {
                 MediaType.APPLICATION_OCTET_STREAM);
     }
 
-    private static List<byte[]> tablesInOrder(java.nio.file.Path zip) throws IOException {
+    static List<byte[]> tablesInOrder(java.nio.file.Path zip) throws IOException {
         List<byte[]> tables = new ArrayList<>();
+        ZipBombGuard.Budget budget = new ZipBombGuard.Budget();
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             while (in.getNextEntry() != null) {
-                tables.add(in.readAllBytes());
+                tables.add(budget.readEntry(in));
             }
         }
         return tables;
