@@ -353,6 +353,69 @@ class ConfigControllerTest {
         when(appConfig.getServerPort()).thenReturn("8080");
 
         // Non-zero configured port is authoritative; the runtime env is never consulted.
-        assertEquals("8080", configController.resolveEffectiveServerPort(appConfig));
+        String previous = java.lang.System.getProperty("local.server.port");
+        java.lang.System.setProperty("local.server.port", "55555");
+        try {
+            assertEquals("8080", configController.resolveEffectiveServerPort(appConfig));
+            verify(applicationContext, never()).getEnvironment();
+        } finally {
+            restorePortProperty(previous);
+        }
+    }
+
+    @Test
+    void resolveEffectiveServerPort_blankEnvFallsThroughToSystemProperty() {
+        AppConfig appConfig = mock(AppConfig.class);
+        when(appConfig.getServerPort()).thenReturn("0");
+        Environment environment = mock(Environment.class);
+        when(applicationContext.getEnvironment()).thenReturn(environment);
+        when(environment.getProperty("local.server.port")).thenReturn("   ");
+        String previous = java.lang.System.getProperty("local.server.port");
+        java.lang.System.setProperty("local.server.port", "45678");
+        try {
+            assertEquals("45678", configController.resolveEffectiveServerPort(appConfig));
+        } finally {
+            restorePortProperty(previous);
+        }
+    }
+
+    @Test
+    void resolveEffectiveServerPort_nullEnvFallsThroughToSystemProperty() {
+        AppConfig appConfig = mock(AppConfig.class);
+        when(appConfig.getServerPort()).thenReturn("0");
+        Environment environment = mock(Environment.class);
+        when(applicationContext.getEnvironment()).thenReturn(environment);
+        when(environment.getProperty("local.server.port")).thenReturn(null);
+        String previous = java.lang.System.getProperty("local.server.port");
+        java.lang.System.setProperty("local.server.port", "45679");
+        try {
+            assertEquals("45679", configController.resolveEffectiveServerPort(appConfig));
+        } finally {
+            restorePortProperty(previous);
+        }
+    }
+
+    @Test
+    void resolveEffectiveServerPort_zeroWithoutBoundPortReturnsConfiguredZero() {
+        AppConfig appConfig = mock(AppConfig.class);
+        when(appConfig.getServerPort()).thenReturn("0");
+        Environment environment = mock(Environment.class);
+        when(applicationContext.getEnvironment()).thenReturn(environment);
+        when(environment.getProperty("local.server.port")).thenReturn(" ");
+        String previous = java.lang.System.getProperty("local.server.port");
+        java.lang.System.clearProperty("local.server.port");
+        try {
+            assertEquals("0", configController.resolveEffectiveServerPort(appConfig));
+        } finally {
+            restorePortProperty(previous);
+        }
+    }
+
+    private static void restorePortProperty(String previous) {
+        if (previous == null) {
+            java.lang.System.clearProperty("local.server.port");
+        } else {
+            java.lang.System.setProperty("local.server.port", previous);
+        }
     }
 }

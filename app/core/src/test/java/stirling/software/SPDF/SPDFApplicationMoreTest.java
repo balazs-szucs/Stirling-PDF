@@ -209,15 +209,27 @@ class SPDFApplicationMoreTest {
             when(appConfig.getContextPath()).thenReturn("/");
             when(appConfig.getServerPort()).thenReturn("0");
             System.setProperty("quarkus.http.port", "44444");
+            String previousBoundPort = System.getProperty("local.server.port");
+            System.clearProperty("local.server.port");
+            String publishedBoundPort;
             try {
                 SPDFApplication app = new SPDFApplication(appConfig, env);
                 app.onStart(null);
                 app.onHttpStart(null);
+                // onHttpStart publishes the bound port under the Spring-era key ConfigController
+                // reads.
+                publishedBoundPort = System.getProperty("local.server.port");
             } finally {
                 System.clearProperty("quarkus.http.port");
+                if (previousBoundPort == null) {
+                    System.clearProperty("local.server.port");
+                } else {
+                    System.setProperty("local.server.port", previousBoundPort);
+                }
             }
 
             assertThat(SPDFApplication.getStaticPort()).isEqualTo("44444");
+            assertThat(publishedBoundPort).isEqualTo("44444");
         }
 
         @Test
