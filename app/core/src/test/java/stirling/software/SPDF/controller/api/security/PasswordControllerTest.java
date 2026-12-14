@@ -531,6 +531,57 @@ class PasswordControllerTest {
     class AddPasswordTests {
 
         @Test
+        @DisplayName("Should default new protection to 256-bit encryption")
+        void testAddPassword_DefaultKeyLengthIs256() throws Exception {
+            InMemoryMultipartFile pdfFile =
+                    new InMemoryMultipartFile(
+                            "fileInput",
+                            "test.pdf",
+                            MediaType.APPLICATION_PDF_VALUE,
+                            simplePdfBytes);
+
+            AddPasswordRequest request = new AddPasswordRequest();
+            request.setFileInput(pdfFile);
+            request.setOwnerPassword("owner123");
+            request.setPassword("user123");
+
+            when(pdfDocumentFactory.load(any(MultipartFile.class), eq(""), eq(true)))
+                    .thenAnswer(inv -> Loader.loadPDF(simplePdfBytes));
+
+            byte[] protectedBytes = drainBody(passwordController.addPassword(request));
+
+            try (PDDocument owner = Loader.loadPDF(protectedBytes, "owner123")) {
+                assertEquals(256, owner.getEncryption().getLength());
+            }
+        }
+
+        @Test
+        @DisplayName("Should honour an explicit 128-bit opt-in")
+        void testAddPassword_Explicit128KeyLength() throws Exception {
+            InMemoryMultipartFile pdfFile =
+                    new InMemoryMultipartFile(
+                            "fileInput",
+                            "test.pdf",
+                            MediaType.APPLICATION_PDF_VALUE,
+                            simplePdfBytes);
+
+            AddPasswordRequest request = new AddPasswordRequest();
+            request.setFileInput(pdfFile);
+            request.setOwnerPassword("owner123");
+            request.setPassword("user123");
+            request.setKeyLength(128);
+
+            when(pdfDocumentFactory.load(any(MultipartFile.class), eq(""), eq(true)))
+                    .thenAnswer(inv -> Loader.loadPDF(simplePdfBytes));
+
+            byte[] protectedBytes = drainBody(passwordController.addPassword(request));
+
+            try (PDDocument owner = Loader.loadPDF(protectedBytes, "owner123")) {
+                assertEquals(128, owner.getEncryption().getLength());
+            }
+        }
+
+        @Test
         @DisplayName("Should add password with owner and user passwords")
         void testAddPassword_BothPasswords() throws Exception {
             InMemoryMultipartFile pdfFile =
