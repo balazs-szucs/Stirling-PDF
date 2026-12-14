@@ -122,6 +122,21 @@ describe("useAddPasswordOperation", () => {
     },
   );
 
+  test("default configuration sends keyLength=256 end-to-end", () => {
+    renderHook(() => useAddPasswordOperation());
+    const callArgs = getToolConfig();
+    expect(callArgs.defaultParameters?.keyLength).toBe(256);
+
+    const file = new File(["test content"], "test.pdf", {
+      type: "application/pdf",
+    });
+    const formData = callArgs.buildFormData(
+      callArgs.defaultParameters as AddPasswordFullParameters,
+      file,
+    );
+    expect(formData.get("keyLength")).toBe("256");
+  });
+
   test("should use correct translation for error messages", () => {
     renderHook(() => useAddPasswordOperation());
 

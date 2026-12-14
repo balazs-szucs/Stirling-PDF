@@ -32,4 +32,14 @@ describe("useSuggestedAutomations", () => {
       ).toBe(false);
     },
   );
+
+  test("the security workflow template pins Add Password to 256-bit keys", () => {
+    const secureWorkflow = result.current.find(
+      (automation) => automation.id === "secure-workflow",
+    );
+    const addPassword = secureWorkflow?.operations.find(
+      (operation) => operation.operation === "addPassword",
+    );
+    expect(addPassword?.parameters).toMatchObject({ keyLength: 256 });
+  });
 });

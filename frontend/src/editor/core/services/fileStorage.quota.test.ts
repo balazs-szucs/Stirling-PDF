@@ -200,3 +200,157 @@ describe("persistent storage", () => {
     expect(persist).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("estimate failures", () => {
+  test.each([
+    [
+      "throws synchronously",
+      () => {
+        throw new Error("estimate broke");
+      },
+    ],
+    [
+      "rejects asynchronously",
+      async () => {
+        throw new Error("estimate broke");
+      },
+    ],
+  ])(
+    "falls back to the write attempt when estimate() %s",
+    async (_label, estimate) => {
+      const fresh = await freshFileStorage();
+      await fresh.fileStorage.clearAll();
+      await fresh.fileStorage.clearAll();
+      Object.defineProperty(navigator, "storage", {
+        configurable: true,
+        value: {
+          estimate,
+          persist: async () => false,
+        },
+      });
+
+      const added = await fresh.store("fallback.pdf");
+
+      expect((await fresh.fileStorage.getStirlingFile(added.id))?.name).toBe(
+        "fallback.pdf",
+      );
+      expect(alertMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("reclaim and retry limits", () => {
+  test("reclaim never evicts a live leaf even when the new file still cannot fit", async () => {
+    expectConsole.error(/browser storage is full/);
+    expectConsole.warn(/reclaimed .* superseded versions/);
+    const fresh = await freshFileStorage();
+    await fresh.fileStorage.clearAll();
+    await fresh.fileStorage.clearAll();
+    const serviceRef: { current?: FreshStorage } = {
+      current: fresh.fileStorage,
+    };
+    const quotaRef = { current: Number.MAX_SAFE_INTEGER };
+    stubDynamicStorage(serviceRef, quotaRef);
+
+    const live = await fresh.store("live.pdf", 500, { isLeaf: true });
+    const orphan = await fresh.store("orphan.pdf", 100, { isLeaf: false });
+    quotaRef.current = live.size + orphan.size + 20;
+
+    const error = await fresh
+      .store("too-big.pdf", 400)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(fresh.StorageQuotaError);
+    expect(await fresh.fileStorage.getStirlingFile(live.id)).not.toBeNull();
+    expect(await fresh.fileStorage.getStirlingFile(orphan.id)).toBeNull();
+    expect(alertMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a second quota refusal after reclaim retry throws StorageQuotaError and alerts once", async () => {
+    expectConsole.error(/browser storage is full/);
+    expectConsole.warn(/reclaimed .* superseded versions/);
+    const fresh = await freshFileStorage();
+    await fresh.fileStorage.clearAll();
+    await fresh.fileStorage.clearAll();
+    const serviceRef: { current?: FreshStorage } = {
+      current: fresh.fileStorage,
+    };
+    const quotaRef = { current: Number.MAX_SAFE_INTEGER };
+    stubDynamicStorage(serviceRef, quotaRef);
+    const orphan = await fresh.store("orphan.pdf", 500, {
+      isLeaf: false,
+    });
+
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: {
+        estimate: async () => ({ usage: 0, quota: undefined }),
+        persist: async () => false,
+      },
+    });
+    let writes = 0;
+    IDBObjectStore.prototype.add = function (this: IDBObjectStore) {
+      writes++;
+      throw new DOMException("no space left", "QuotaExceededError");
+    } as typeof IDBObjectStore.prototype.add;
+
+    const error = await fresh.store("retry.pdf", 100).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(fresh.StorageQuotaError);
+    expect(writes).toBe(2);
+    expect(await fresh.fileStorage.getStirlingFile(orphan.id)).toBeNull();
+    expect(alertMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("getStorageStats", () => {
+  test("computes available space from origin-wide usage, not just our file bytes", async () => {
+    const fresh = await freshFileStorage();
+    await fresh.fileStorage.clearAll();
+    await fresh.fileStorage.clearAll();
+    const first = await fresh.store("a.pdf", 40);
+    const second = await fresh.store("b.pdf", 60);
+    const used = first.size + second.size;
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: {
+        estimate: async () => ({ usage: 1_000, quota: 5_000 }),
+        persist: async () => false,
+      },
+    });
+
+    const stats = await fresh.fileStorage.getStorageStats();
+
+    expect(stats).toEqual({
+      used,
+      fileCount: 2,
+      available: 4_000,
+      quota: 5_000,
+    });
+  });
+
+  test("falls back to our own byte total when estimate reports no usage", async () => {
+    const fresh = await freshFileStorage();
+    await fresh.fileStorage.clearAll();
+    await fresh.fileStorage.clearAll();
+    const first = await fresh.store("a.pdf", 40);
+    const second = await fresh.store("b.pdf", 60);
+    const used = first.size + second.size;
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: {
+        estimate: async () => ({ usage: undefined, quota: 5_000 }),
+        persist: async () => false,
+      },
+    });
+
+    const stats = await fresh.fileStorage.getStorageStats();
+
+    expect(stats).toEqual({
+      used,
+      fileCount: 2,
+      available: 5_000 - used,
+      quota: 5_000,
+    });
+  });
+});

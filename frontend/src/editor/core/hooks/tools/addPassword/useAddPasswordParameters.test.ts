@@ -15,6 +15,18 @@ describe("useAddPasswordParameters", () => {
     const { result } = renderHook(() => useAddPasswordParameters());
 
     expect(result.current.parameters).toStrictEqual(defaultParameters);
+    expect(defaultParameters.keyLength).toBe(256);
+    expect(result.current.parameters.keyLength).toBe(256);
+  });
+
+  test("128-bit AES is opt-in only", () => {
+    const { result } = renderHook(() => useAddPasswordParameters());
+    expect(result.current.parameters.keyLength).toBe(256);
+
+    act(() => {
+      result.current.updateParameter("keyLength", 128);
+    });
+    expect(result.current.parameters.keyLength).toBe(128);
   });
 
   test.each([
