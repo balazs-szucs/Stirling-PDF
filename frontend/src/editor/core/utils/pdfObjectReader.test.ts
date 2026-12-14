@@ -9,7 +9,9 @@ import {
   md5,
   padPkcs7,
   rc4,
+  serializeDict,
   toHex,
+  type PdfValue,
 } from "@editor/utils/pdfObjectReader";
 
 const subtle = webcrypto.subtle;
@@ -91,25 +93,25 @@ describe("pdfObjectReader crypto", () => {
   }
 });
 
-describe("pdfObjectReader streams and trailers", () => {
-  function buildPdf(objects: string[]): Uint8Array {
-    const encoder = new TextEncoder();
-    const header = "%PDF-1.4\n";
-    let body = "";
-    const offsets: number[] = [];
-    objects.forEach((object, index) => {
-      offsets.push(header.length + body.length);
-      body += `${index + 1} 0 obj\n${object}\nendobj\n`;
-    });
-    const xrefOffset = header.length + body.length;
-    const entries = offsets
-      .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
-      .join("");
-    const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}`;
-    const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
-    return encoder.encode(header + body + xref + trailer);
-  }
+function buildPdf(objects: string[], size?: number): Uint8Array {
+  const encoder = new TextEncoder();
+  const header = "%PDF-1.4\n";
+  let body = "";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(header.length + body.length);
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xrefOffset = header.length + body.length;
+  const entries = offsets
+    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+    .join("");
+  const xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}`;
+  const trailer = `trailer\n<< /Size ${size ?? objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return encoder.encode(header + body + xref + trailer);
+}
 
+describe("pdfObjectReader streams and trailers", () => {
   it("strips the EOL before endstream when /Length is indirect", async () => {
     const reader = await PdfFileReader.open(
       buildPdf([
@@ -162,5 +164,127 @@ describe("pdfObjectReader streams and trailers", () => {
 
     expect(text).toContain("/Info 4 0 R");
     expect(text).toContain("/Encrypt 5 0 R");
+  });
+
+  it("rejects files without a PDF header", async () => {
+    await expect(
+      PdfFileReader.open(new TextEncoder().encode("<html></html>")),
+    ).rejects.toThrow("not a PDF");
+  });
+
+  it("recovers a BOM-prefixed file whose xref offsets exclude the BOM", async () => {
+    const base = buildPdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [] /Count 0 >>",
+    ]);
+    const withBom = new Uint8Array(base.length + 3);
+    withBom.set([0xef, 0xbb, 0xbf]);
+    withBom.set(base, 3);
+
+    const reader = await PdfFileReader.open(withBom);
+
+    expect(reader.root).toEqual({ num: 1, gen: 0 });
+    expect(await reader.getObject(1)).toMatchObject({ kind: "dict" });
+  });
+
+  it("recovers when startxref points past the xref table", async () => {
+    const base = buildPdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [] /Count 0 >>",
+    ]);
+    const text = new TextDecoder("latin1").decode(base);
+    const offset = Number(/startxref\s+(\d+)/.exec(text)?.[1]);
+    const broken = new TextEncoder().encode(
+      text.replace(`startxref\n${offset}`, `startxref\n${offset + 5}`),
+    );
+
+    const reader = await PdfFileReader.open(broken);
+
+    expect(reader.root).toEqual({ num: 1, gen: 0 });
+    expect(await reader.getObject(2)).toMatchObject({ kind: "dict" });
+  });
+
+  it("indexes objects by scanning when the xref and trailer are missing", async () => {
+    const base = buildPdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [] /Count 0 >>",
+    ]);
+    const text = new TextDecoder("latin1").decode(base);
+    const scanOnly = new TextEncoder().encode(
+      text.slice(0, text.indexOf("xref\n")) + "%%EOF\n",
+    );
+
+    const reader = await PdfFileReader.open(scanOnly);
+
+    expect(reader.root).toEqual({ num: 1, gen: 0 });
+    expect(await reader.getObject(1)).toMatchObject({ kind: "dict" });
+  });
+
+  it("reserves object numbers up to the trailer /Size", async () => {
+    const reader = await PdfFileReader.open(
+      buildPdf(
+        [
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "<< /Type /Pages /Kids [] /Count 0 >>",
+        ],
+        20,
+      ),
+    );
+
+    expect(reader.maxObjectNum).toBe(19);
+  });
+
+  it("bounds nesting so a malformed value cannot overflow the stack", async () => {
+    const nested = "[".repeat(300) + "]".repeat(300);
+    const reader = await PdfFileReader.open(
+      buildPdf([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [] /Count 0 >>",
+        nested,
+      ]),
+    );
+
+    expect(await reader.getObject(3)).toBeNull();
+  });
+
+  it("serializes dict edits without touching encrypted string bytes", () => {
+    const source = new Map<string, PdfValue>([
+      ["Keep", { kind: "name", name: "ON" }],
+      ["Gone", { kind: "number", value: 1 }],
+      [
+        "Cipher",
+        {
+          kind: "string",
+          bytes: bytes(0xab, 0xcd),
+          plain: false,
+          objNum: 1,
+          gen: 0,
+        },
+      ],
+      [
+        "Plain",
+        {
+          kind: "string",
+          bytes: new TextEncoder().encode("hi"),
+          plain: true,
+          objNum: 1,
+          gen: 0,
+        },
+      ],
+    ]);
+    const edits = new Map<string, string | null>([
+      ["Gone", null],
+      ["Add", "/OFF"],
+    ]);
+
+    expect(serializeDict(source, edits, false)).toBe(
+      "<< /Keep /ON /Cipher <abcd> /Plain <6869> /Add /OFF >>",
+    );
+    expect(serializeDict(source, new Map(), true)).toBe(
+      "<< /Keep /ON /Gone 1 /Cipher <abcd> >>",
+    );
+    expect(serializeDict(source, new Map(), true, true)).toBe(
+      "<< /Keep /ON /Gone 1 >>",
+    );
   });
 });

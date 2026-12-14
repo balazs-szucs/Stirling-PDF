@@ -260,12 +260,11 @@ export class FileAnalyzer {
     }
 
     try {
-      // Read first few bytes to check PDF header
-      const header = file.slice(0, 8);
+      // The spec allows junk (BOM, whitespace) before the header within the
+      // first 1 KB, and real exporters use it; PDFium opens these files.
+      const header = file.slice(0, 1024);
       const headerBytes = new Uint8Array(await header.arrayBuffer());
-      const headerString = String.fromCharCode(...headerBytes);
-
-      return headerString.startsWith("%PDF-");
+      return new TextDecoder("latin1").decode(headerBytes).includes("%PDF-");
     } catch {
       return false;
     }

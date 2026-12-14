@@ -115,6 +115,29 @@ describe("documentBytesCache", () => {
     expect(slice).not.toHaveBeenCalled();
   });
 
+  it("does not cache a read released while it was in flight", async () => {
+    const file = makeFile("released-mid-read.pdf", [1, 2, 3]);
+    let finish!: (buffer: ArrayBuffer) => void;
+    const read = new Promise<ArrayBuffer>((resolve) => {
+      finish = resolve;
+    });
+    const spy = vi
+      .spyOn(file, "arrayBuffer")
+      .mockReturnValueOnce(read)
+      .mockResolvedValue(bytesOf([1, 2, 3]));
+    const pending = getDocumentBytes(file);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+
+    releaseDocumentBytes(file);
+    finish(bytesOf([1, 2, 3]));
+    const first = await pending;
+    expect(first.byteLength).toBe(3);
+
+    const second = await getDocumentBytes(file);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(second).not.toBe(first);
+  });
+
   it("does not cache a failed read, so a retry re-reads", async () => {
     const blob = new Blob([new Uint8Array([1])]);
     const spy = vi

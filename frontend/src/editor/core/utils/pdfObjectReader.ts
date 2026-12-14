@@ -781,10 +781,15 @@ function padPassword(password: string): Uint8Array {
   return out;
 }
 
+type CryptFilter = "Identity" | "RC4" | "AESV2" | "AESV3";
+
 interface SecurityHandler {
-  key: Uint8Array;
-  streamFilter: "RC4" | "AESV2" | "AESV3";
-  decrypt(objNum: number, gen: number, data: Uint8Array): Promise<Uint8Array>;
+  decrypt(
+    objNum: number,
+    gen: number,
+    data: Uint8Array,
+    kind: "stream" | "string",
+  ): Promise<Uint8Array>;
 }
 
 function objectKeyFor(
@@ -922,6 +927,8 @@ interface XrefSection {
 
 export class PdfFileReader {
   readonly bytes: Uint8Array;
+  /** Bytes before `%PDF-` (BOM/leading junk); xref offsets may exclude them. */
+  private readonly headerShift: number;
   private readonly xref = new Map<number, XrefEntry>();
   /** Object numbers a newer section freed; older sections must not revive them. */
   private readonly deleted = new Set<number>();
@@ -944,18 +951,80 @@ export class PdfFileReader {
 
   private constructor(bytes: Uint8Array) {
     this.bytes = bytes;
+    const header = latin1.decode(bytes.subarray(0, 1024)).indexOf("%PDF-");
+    this.headerShift = Math.max(0, header);
   }
 
   static async open(bytes: Uint8Array, password = ""): Promise<PdfFileReader> {
     const reader = new PdfFileReader(bytes);
-    const startxref = reader.findStartxref();
-    reader.startxrefOffset = startxref;
-    await reader.readXrefChain(startxref, password);
-    return reader;
+    if (
+      reader.headerShift === 0 &&
+      !latin1.decode(bytes.subarray(0, 5)).startsWith("%PDF-")
+    ) {
+      throw new PdfStructureError("not a PDF");
+    }
+    let startxref: number | null = null;
+    let firstError: unknown = null;
+    try {
+      startxref = reader.findStartxref();
+      reader.startxrefOffset = startxref;
+      await reader.readXrefChain(startxref, password);
+      if (await reader.hasReadableCatalog()) return reader;
+      firstError = new PdfStructureError("PDF catalog is missing");
+    } catch (error) {
+      firstError = error;
+    }
+
+    // Damaged producers leave a startxref that points past the table (a BOM
+    // or leading junk shifts every offset) or append HTML after %%EOF. Retry
+    // from the last real xref table, then rebuild the index by scanning.
+    const fallback = reader.lastXrefTableOffset();
+    if (fallback !== null) {
+      reader.resetXref();
+      reader.startxrefOffset = fallback;
+      try {
+        await reader.readXrefChain(fallback, password);
+        if (await reader.hasReadableCatalog()) return reader;
+      } catch {
+        // The table is damaged too; scan below.
+      }
+    }
+    reader.resetXref();
+    try {
+      await reader.indexByScan(password);
+      return reader;
+    } catch (scanError) {
+      throw firstError ?? scanError;
+    }
+  }
+
+  private async hasReadableCatalog(): Promise<boolean> {
+    if (!this.root) return false;
+    const catalog = await this.resolveValue({
+      kind: "ref",
+      ref: this.root,
+    });
+    return catalog?.kind === "dict";
+  }
+
+  private resetXref(): void {
+    this.xref.clear();
+    this.deleted.clear();
+    this.objects.clear();
+    this.objectStreams.clear();
+    this.security = null;
+    this.root = null;
+    this.info = null;
+    this.encryptValue = null;
+    this.trailerId = null;
+    this.maxObjectNum = 0;
+    this.startxrefOffset = 0;
   }
 
   private findStartxref(): number {
-    const tailStart = Math.max(0, this.bytes.length - 2048);
+    // Producers append junk after %%EOF often enough that a 2 KB tail misses
+    // the real keyword; scanning the last MB still bounds the work on huge files.
+    const tailStart = Math.max(0, this.bytes.length - 1024 * 1024);
     const tail = latin1.decode(this.bytes.subarray(tailStart));
     const match = /startxref\s+(\d+)/g;
     let last: number | null = null;
@@ -964,6 +1033,133 @@ export class PdfFileReader {
     }
     if (last === null) throw new PdfStructureError("no startxref");
     return last;
+  }
+
+  /**
+   * Last-resort index for files whose cross-reference data cannot be read:
+   * scan top-level object headers, read the trailer keys from the raw text,
+   * then unpack object streams like a normal open would.
+   */
+  private async indexByScan(password: string): Promise<void> {
+    const text = latin1.decode(this.bytes);
+    const objectHeader = /(\d+)[\t\r\n\f ]+(\d+)[\t\r\n\f ]+obj\b/g;
+    for (
+      let match = objectHeader.exec(text);
+      match;
+      match = objectHeader.exec(text)
+    ) {
+      if (match.index > 0 && /[0-9]/.test(text[match.index - 1])) continue;
+      const num = Number(match[1]);
+      if (!Number.isFinite(num)) continue;
+      this.xref.set(num, { offset: match.index, gen: Number(match[2]) || 0 });
+      this.maxObjectNum = Math.max(this.maxObjectNum, num);
+    }
+    if (this.xref.size === 0) throw new PdfStructureError("no PDF objects");
+
+    const lastMatch = (pattern: RegExp): RegExpExecArray | null => {
+      let found: RegExpExecArray | null = null;
+      for (let m = pattern.exec(text); m; m = pattern.exec(text)) found = m;
+      return found;
+    };
+    const root = lastMatch(/\/Root\s+(\d+)\s+(\d+)\s+R/g);
+    if (root) this.root = { num: Number(root[1]), gen: Number(root[2]) };
+    const info = lastMatch(/\/Info\s+(\d+)\s+(\d+)\s+R/g);
+    if (info) this.info = { num: Number(info[1]), gen: Number(info[2]) };
+    const id = lastMatch(/\/ID\s*\[\s*<([0-9A-Fa-f\s]+)>/g);
+    if (id) this.trailerId = this.hexBytes(id[1]);
+    const encryptAt = text.lastIndexOf("/Encrypt");
+    if (encryptAt >= 0) {
+      try {
+        this.encryptValue = parseValue(this.bytes, encryptAt + 8).value;
+      } catch {
+        this.encryptValue = null;
+      }
+    }
+    for (const match of text.matchAll(/\/Size\s+(\d+)/g)) {
+      this.maxObjectNum = Math.max(this.maxObjectNum, Number(match[1]) - 1);
+    }
+    if (this.encryptValue) await this.initSecurity(this.encryptValue, password);
+
+    // Objects inside an object stream are unreachable without its container.
+    for (const [num, entry] of [...this.xref]) {
+      if (entry.offset === undefined) continue;
+      let value: PdfValue | null = null;
+      try {
+        value = this.parseIndirectAt(entry.offset, false, entry.gen, num);
+      } catch {
+        continue;
+      }
+      if (
+        value.kind !== "stream" ||
+        takeName(value.dict, "Type") !== "ObjStm"
+      ) {
+        continue;
+      }
+      const data = await this.streamBytes(value);
+      const first = takeNumber(value.dict, "First") ?? 0;
+      const count = takeNumber(value.dict, "N") ?? 0;
+      const header = latin1.decode(data.subarray(0, first));
+      const pairs = [...header.matchAll(/(\d+)\s+(\d+)/g)].slice(0, count);
+      pairs.forEach((pair, index) => {
+        const contained = Number(pair[1]);
+        if (!Number.isFinite(contained) || this.xref.has(contained)) return;
+        this.xref.set(contained, {
+          streamNum: num,
+          streamIndex: index,
+          gen: 0,
+        });
+        this.maxObjectNum = Math.max(this.maxObjectNum, contained);
+      });
+    }
+
+    if (this.root) {
+      const value = await this.getObject(this.root.num);
+      if (value?.kind !== "dict") this.root = null;
+    }
+    if (!this.root) {
+      for (const num of this.xref.keys()) {
+        const value = await this.getObject(num);
+        if (
+          value?.kind === "dict" &&
+          takeName(value.map, "Type") === "Catalog"
+        ) {
+          this.root = { num, gen: this.xref.get(num)?.gen ?? 0 };
+          break;
+        }
+      }
+    }
+    if (!this.root) throw new PdfStructureError("PDF catalog is missing");
+    this.startxrefOffset = this.lastXrefTableOffset() ?? 0;
+  }
+
+  private hexBytes(value: string): Uint8Array {
+    const digits = value.replace(/[^0-9A-Fa-f]/g, "");
+    const out = new Uint8Array(Math.ceil(digits.length / 2));
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(digits.slice(i * 2, i * 2 + 2), 16) || 0;
+    }
+    return out;
+  }
+
+  /** Byte offset of the last classic `xref` keyword at a token boundary. */
+  private lastXrefTableOffset(): number | null {
+    const bytes = this.bytes;
+    for (let i = bytes.length - 4; i >= 0; i--) {
+      if (bytes[i] !== 0x78) continue;
+      if (
+        bytes[i + 1] !== 0x72 ||
+        bytes[i + 2] !== 0x65 ||
+        bytes[i + 3] !== 0x66
+      ) {
+        continue;
+      }
+      const before = bytes[i - 1];
+      if (before !== undefined && !isWhitespace(before)) continue;
+      const after = bytes[i + 4];
+      if (after !== undefined && !isWhitespace(after)) continue;
+      return i;
+    }
+    return null;
   }
 
   private async readXrefChain(offset: number, password: string): Promise<void> {
@@ -1215,19 +1411,35 @@ export class PdfFileReader {
       fileKey = aesCbcDecryptRaw(userKey, new Uint8Array(16), ue);
     }
 
-    let streamFilter: "RC4" | "AESV2" | "AESV3" = "RC4";
-    if (version >= 5) streamFilter = "AESV3";
-    else if (cfm === "AESV2") streamFilter = "AESV2";
+    let defaultFilter: CryptFilter = "RC4";
+    if (version >= 5) defaultFilter = "AESV3";
+    else if (cfm === "AESV2") defaultFilter = "AESV2";
+    const filterFor = (key: "StmF" | "StrF"): CryptFilter => {
+      const raw = dict.get(key);
+      if (raw?.kind !== "name") return defaultFilter;
+      if (raw.name === "Identity") return "Identity";
+      const entry = cf?.kind === "dict" ? cf.map.get(raw.name) : undefined;
+      const filterCfm =
+        entry?.kind === "dict" ? takeName(entry.map, "CFM") : null;
+      if (filterCfm === "AESV2" || filterCfm === "AESV3") return filterCfm;
+      if (filterCfm === "V2") return "RC4";
+      return defaultFilter;
+    };
+    const streamFilter = filterFor("StmF");
+    const stringFilter = filterFor("StrF");
 
     this.security = {
-      key: fileKey,
-      streamFilter,
-      decrypt: async (objNum, gen, data) => {
-        if (streamFilter === "RC4") {
-          return rc4(objectKeyFor(fileKey, streamFilter, objNum, gen), data);
+      decrypt: async (objNum, gen, data, kind) => {
+        const filter = kind === "stream" ? streamFilter : stringFilter;
+        if (filter === "Identity") return data;
+        if (filter === "RC4") {
+          return rc4(objectKeyFor(fileKey, filter, objNum, gen), data);
         }
-        const objectKey = objectKeyFor(fileKey, streamFilter, objNum, gen);
-        return aesCbcDecrypt(objectKey, data);
+        const key =
+          filter === "AESV3"
+            ? fileKey
+            : objectKeyFor(fileKey, filter, objNum, gen);
+        return aesCbcDecrypt(key, data);
       },
     };
   }
@@ -1244,7 +1456,7 @@ export class PdfFileReader {
     if (entry) {
       try {
         if (entry.offset !== undefined) {
-          value = this.parseIndirectAt(entry.offset, false, entry.gen);
+          value = this.parseIndirectAt(entry.offset, false, entry.gen, num);
         } else if (entry.streamNum !== undefined) {
           value = await this.parseInObjectStream(
             entry.streamNum,
@@ -1253,7 +1465,20 @@ export class PdfFileReader {
           );
         }
       } catch {
-        value = null;
+        if (entry.offset !== undefined && this.headerShift > 0) {
+          try {
+            value = this.parseIndirectAt(
+              entry.offset + this.headerShift,
+              false,
+              entry.gen,
+              num,
+            );
+          } catch {
+            value = null;
+          }
+        } else {
+          value = null;
+        }
       }
     }
     this.objects.set(num, value);
@@ -1264,9 +1489,13 @@ export class PdfFileReader {
     offset: number,
     allowAnyKeyword = false,
     expectedGen?: number,
+    expectedNum?: number,
   ): PdfValue {
     let p = skipSpace(this.bytes, offset);
     const numToken = parseNumberToken(this.bytes, p);
+    if (expectedNum !== undefined && numToken.value !== expectedNum) {
+      throw new PdfStructureError("object number mismatch");
+    }
     p = skipSpace(this.bytes, numToken.end);
     const genToken = parseNumberToken(this.bytes, p);
     p = skipSpace(this.bytes, genToken.end);
@@ -1403,7 +1632,12 @@ export class PdfFileReader {
     if (value.kind !== "string") return undefined;
     let bytes = value.bytes;
     if (!value.plain && this.security) {
-      bytes = await this.security.decrypt(value.objNum, value.gen, bytes);
+      bytes = await this.security.decrypt(
+        value.objNum,
+        value.gen,
+        bytes,
+        "string",
+      );
     }
     return decodeStringText(bytes);
   }
@@ -1415,7 +1649,12 @@ export class PdfFileReader {
     // ISO 32000: cross-reference streams are never encrypted, even when the
     // rest of the document is.
     if (this.security && takeName(value.dict, "Type") !== "XRef") {
-      data = await this.security.decrypt(value.objNum, value.gen, data);
+      data = await this.security.decrypt(
+        value.objNum,
+        value.gen,
+        data,
+        "stream",
+      );
     }
     const filter = takeName(value.dict, "Filter");
     if (!filter) return data;
@@ -1609,20 +1848,22 @@ function serializeValue(value: PdfValue): string {
  * them plaintext into a top-level object of an encrypted file would make
  * readers decrypt garbage, and re-encrypting needs the target object number.
  */
-function hasPlaintextString(value: PdfValue): boolean {
-  if (value.kind === "string") return value.plain;
-  if (value.kind === "array") return value.items.some(hasPlaintextString);
+function hasString(value: PdfValue, plainOnly: boolean): boolean {
+  if (value.kind === "string") return !plainOnly || value.plain;
+  if (value.kind === "array") {
+    return value.items.some((item) => hasString(item, plainOnly));
+  }
   if (value.kind === "dict") {
-    return [...value.map.values()].some(hasPlaintextString);
+    return [...value.map.values()].some((item) => hasString(item, plainOnly));
   }
   return false;
 }
 
 /**
  * Serializes a dict with keys replaced (`edit` string), deleted (`null`) or
- * added from `edits`. On an encrypted file strings are only kept when the
- * object keeps its number (`moving` false): ciphertext is bound to that
- * number, and decrypted strings would be read as plaintext.
+ * added from `edits`. On an encrypted file only ciphertext strings in an
+ * object keeping its number (`moving` false) survive: ciphertext is bound to
+ * that number, and decrypted strings would be read as plaintext.
  */
 export function serializeDict(
   source: Map<string, PdfValue>,
@@ -1636,7 +1877,7 @@ export function serializeDict(
     if (edit === null) continue;
     if (edit !== undefined) {
       parts.push(`/${escapeName(key)} ${edit}`);
-    } else if (!encrypted || (!moving && !hasPlaintextString(value))) {
+    } else if (!encrypted || !hasString(value, !moving)) {
       parts.push(`/${escapeName(key)} ${serializeValue(value)}`);
     }
   }
@@ -1717,8 +1958,9 @@ export function appendIncrementalUpdate(
   const encrypt = trailer.encrypt
     ? ` /Encrypt ${serializeValue(trailer.encrypt)}`
     : "";
+  const prev = trailer.prev > 0 ? ` /Prev ${trailer.prev}` : "";
   lines.push(
-    `trailer\n<< /Size ${trailer.size} /Root ${trailer.root.num} ${trailer.root.gen} R${info}${encrypt} /Prev ${trailer.prev}${id} >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+    `trailer\n<< /Size ${trailer.size} /Root ${trailer.root.num} ${trailer.root.gen} R${info}${encrypt}${prev}${id} >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
   );
   chunks.push(encoder.encode(lines.join("")));
   return concatBytes(...chunks);

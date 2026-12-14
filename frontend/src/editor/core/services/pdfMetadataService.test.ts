@@ -1,7 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { extractPDFMetadata } from "@editor/services/pdfMetadataService";
 import { TrappedStatus } from "@editor/types/metadata";
-import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
+import {
+  PDFBool,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFString,
+} from "@cantoo/pdf-lib";
 
 describe("pdfMetadataService", () => {
   it("rejects non-PDF files", async () => {
@@ -56,5 +62,44 @@ describe("pdfMetadataService", () => {
     expect(classification?.value).toBe(
       JSON.stringify({ labels: ["Invoice", "Finance"] }),
     );
+  });
+
+  it("keeps numeric and boolean custom entries as text", async () => {
+    const doc = await PDFDocument.create();
+    const infoDict = (
+      doc as unknown as { getInfoDict(): import("@cantoo/pdf-lib").PDFDict }
+    ).getInfoDict();
+    infoDict.set(PDFName.of("OrderNumber"), PDFNumber.of(42));
+    infoDict.set(PDFName.of("Reviewed"), PDFBool.True);
+    const bytes = await doc.save();
+    const file = new File([bytes as unknown as BlobPart], "custom.pdf", {
+      type: "application/pdf",
+    });
+
+    const result = await extractPDFMetadata(file);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    const values = Object.fromEntries(
+      result.metadata.customMetadata.map((entry) => [entry.key, entry.value]),
+    );
+    expect(values.OrderNumber).toBe("42");
+    expect(values.Reviewed).toBe("true");
+  });
+
+  it("reads a PDF whose header is preceded by a BOM", async () => {
+    const doc = await PDFDocument.create();
+    doc.setTitle("BOM Document");
+    const bytes = await doc.save();
+    const prefixed = new Uint8Array(bytes.length + 3);
+    prefixed.set([0xef, 0xbb, 0xbf]);
+    prefixed.set(bytes, 3);
+    const file = new File([prefixed], "bom.pdf", {
+      type: "application/pdf",
+    });
+
+    const result = await extractPDFMetadata(file);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.metadata.title).toBe("BOM Document");
   });
 });

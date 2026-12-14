@@ -183,6 +183,106 @@ describe("layerUtils", () => {
       expect(updatedLayers).toHaveLength(2);
       expect(updatedLayers.every((layer) => layer.visible)).toBe(true);
     });
+
+    it("lets /OFF win over /ON for the same layer", async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([400, 400]);
+      const ocgRef = doc.context.register(
+        doc.context.obj({ Type: "OCG", Name: PDFString.of("Conflicted") }),
+      );
+      const ocProperties = doc.context.obj({
+        OCGs: [ocgRef],
+        D: doc.context.register(
+          doc.context.obj({
+            BaseState: PDFName.of("ON"),
+            ON: [ocgRef],
+            OFF: [ocgRef],
+          }),
+        ),
+      });
+      doc.catalog.set(
+        PDFName.of("OCProperties"),
+        doc.context.register(ocProperties),
+      );
+
+      const layers = await extractLayers(
+        await toBlob(await doc.save()).arrayBuffer(),
+      );
+
+      expect(layers.map((layer) => layer.visible)).toEqual([false]);
+    });
+
+    it("applies visibility with a direct default config", async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([400, 400]);
+      const first = doc.context.register(
+        doc.context.obj({ Type: "OCG", Name: PDFString.of("First") }),
+      );
+      const second = doc.context.register(
+        doc.context.obj({ Type: "OCG", Name: PDFString.of("Second") }),
+      );
+      doc.catalog.set(
+        PDFName.of("OCProperties"),
+        doc.context.register(
+          doc.context.obj({
+            OCGs: [first, second],
+            D: doc.context.obj({
+              BaseState: PDFName.of("ON"),
+              Order: [first, second],
+            }),
+          }),
+        ),
+      );
+      const bytes = await doc.save({ useObjectStreams: false });
+
+      const modified = await applyOCGVisibilityToPdf(
+        bytes.buffer as ArrayBuffer,
+        { First: false, Second: true },
+      );
+      const layers = await extractLayers(modified);
+
+      expect(layers.map((layer) => [layer.name, layer.visible])).toEqual([
+        ["First", false],
+        ["Second", true],
+      ]);
+      const reopened = await PDFDocument.load(modified);
+      expect(reopened.getPageCount()).toBe(1);
+    });
+
+    it("applies visibility when /OCProperties itself is direct", async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([400, 400]);
+      const first = doc.context.register(
+        doc.context.obj({ Type: "OCG", Name: PDFString.of("Alpha") }),
+      );
+      const second = doc.context.register(
+        doc.context.obj({ Type: "OCG", Name: PDFString.of("Beta") }),
+      );
+      doc.catalog.set(
+        PDFName.of("OCProperties"),
+        doc.context.obj({
+          OCGs: [first, second],
+          D: doc.context.obj({
+            BaseState: PDFName.of("ON"),
+            Order: [first, second],
+          }),
+        }),
+      );
+      const bytes = await doc.save({ useObjectStreams: false });
+
+      const modified = await applyOCGVisibilityToPdf(
+        bytes.buffer as ArrayBuffer,
+        { Alpha: true, Beta: false },
+      );
+      const layers = await extractLayers(modified);
+
+      expect(layers.map((layer) => [layer.name, layer.visible])).toEqual([
+        ["Alpha", true],
+        ["Beta", false],
+      ]);
+      const reopened = await PDFDocument.load(modified);
+      expect(reopened.getPageCount()).toBe(1);
+    });
   });
 
   describe("collectLeafIds", () => {
