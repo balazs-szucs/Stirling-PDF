@@ -53,6 +53,14 @@ dependencies {
 
     // PDF/UA tagging and its validation oracle.
     implementation 'org.verapdf:validation-model:1.30.4'
+    implementation('org.verapdf:wcag-validation:1.30.4') {
+        // wcag-algorithms leaks its build plugin into the compile scope with an unresolved
+        // ${project.prerequisites.maven} placeholder.
+        exclude group: 'org.jacoco', module: 'jacoco-maven-plugin'
+    }
+    // mbassador's optional EL API and saml-client 5's old shibboleth utilities package.
+    implementation 'javax.el:javax.el-api:2.2.5'
+    implementation 'net.shibboleth.utilities:java-support:8.0.0'
     // CVE-2025-66453: Explicit rhino 1.7.15 to override verapdf's 1.7.13
     implementation "org.mozilla:rhino:${rhinoVersion}"
     // veraPDF still uses javax.xml.bind, not the new jakarta namespace
@@ -91,6 +99,9 @@ dependencies {
 
     implementation "software.amazon.awssdk:s3:${awsSdkVersion}"
     implementation "software.amazon.awssdk:url-connection-client:${awsSdkVersion}"
+    // Optional CRC64NVME/XXHash checksum backend referenced directly by awssdk checksums bytecode;
+    // native-image analysis links ChecksumProvider at build time, so the type must resolve.
+    runtimeOnly 'software.amazon.awssdk.crt:aws-crt:0.48.5'
 
     // Network policy sources (SFTP/FTP/SMB drop folders). All permissively licensed:
     // jsch fork BSD, commons-net Apache-2.0, smbj Apache-2.0 (BouncyCastle already on classpath).

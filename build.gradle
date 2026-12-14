@@ -124,6 +124,9 @@ allprojects {
         // Quarkus logs through JBoss LogManager; a second SLF4J binding breaks log routing.
         exclude group: "ch.qos.logback"
         exclude group: "org.slf4j", module: "slf4j-simple"
+        // Quarkus supplies commons-logging-jboss-logging's replacement LogFactory; keeping the
+        // upstream jar puts a LogFactoryImpl whose superclass lacks handleThrowable on the classpath.
+        exclude group: "commons-logging", module: "commons-logging"
         // Quarkus loads app jars before the JDK's java.xml, so batik's stale javax.xml copy would win
         exclude group: "xml-apis", module: "xml-apis"
         // 8.0.0 (Quarkus BOM) is LGPL-2.1; 9.0.0 is the same API relicensed to Apache-2.0

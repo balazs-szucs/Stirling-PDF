@@ -70,6 +70,12 @@ dependencies {
     api 'org.snakeyaml:snakeyaml-engine:3.1.1'
     // Simple Java Mail for EML/MSG parsing (replaces direct Angus Mail usage)
     api 'org.simplejavamail:simple-java-mail:9.3.10'
+    // Optional S/MIME support referenced by EmailConverter; needed on the native-image classpath.
+    runtimeOnly 'org.simplejavamail:smime-module:9.3.10'
+    // Optional zstd codec referenced by commons-compress; needed on the native-image classpath.
+    // 1.5.7-4 is the version commons-compress 1.28.0 compiles against and still uses JNI;
+    // 1.5.7-29 triggers a Mandrel 25 linkToNative failure on its MR-22 ZstdBinding class.
+    runtimeOnly 'com.github.luben:zstd-jni:1.5.7-4'
     // MSG file support; exclude commons-math3 (only HSSF/formula needs it, MSG parsing doesn't)
     api('org.simplejavamail:outlook-module:9.3.10') {
         exclude group: 'org.apache.commons', module: 'commons-math3'

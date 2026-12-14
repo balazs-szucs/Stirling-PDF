@@ -57,6 +57,11 @@ dependencies {
     }
 
     implementation 'org.verapdf:validation-model:1.30.4'
+    implementation('org.verapdf:wcag-validation:1.30.4') {
+        // wcag-algorithms leaks its build plugin into the compile scope with an unresolved
+        // ${project.prerequisites.maven} placeholder.
+        exclude group: 'org.jacoco', module: 'jacoco-maven-plugin'
+    }
     // CVE-2025-66453: Explicit rhino 1.7.15 to override verapdf's 1.7.13
     implementation "org.mozilla:rhino:${rhinoVersion}"
 
