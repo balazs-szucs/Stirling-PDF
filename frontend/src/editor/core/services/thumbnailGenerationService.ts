@@ -81,7 +81,7 @@ export class ThumbnailGenerationService {
     }
 
     while (this.pdfDocumentCache.size >= this.maxPdfCacheSize) {
-      this.evictLeastRecentlyUsedPDF();
+      if (!this.evictLeastRecentlyUsedPDF()) break;
     }
 
     const docPtr = await openRawDocumentSafe(
@@ -110,11 +110,11 @@ export class ThumbnailGenerationService {
   }
 
   /**
-   * Evict the least recently used PDF document
+   * Evict the least recently used PDF document, if any is unreferenced.
    */
-  private evictLeastRecentlyUsedPDF(): void {
+  private evictLeastRecentlyUsedPDF(): boolean {
     let oldestEntry: [FileId, CachedPDFDocument] | null = null;
-    let oldestTime = Date.now();
+    let oldestTime = Number.POSITIVE_INFINITY;
 
     for (const [key, value] of this.pdfDocumentCache.entries()) {
       if (value.lastUsed < oldestTime && value.refCount === 0) {
@@ -123,10 +123,10 @@ export class ThumbnailGenerationService {
       }
     }
 
-    if (oldestEntry) {
-      void closeRawDocument(oldestEntry[1].docPtr);
-      this.pdfDocumentCache.delete(oldestEntry[0]);
-    }
+    if (!oldestEntry) return false;
+    void closeRawDocument(oldestEntry[1].docPtr);
+    this.pdfDocumentCache.delete(oldestEntry[0]);
+    return true;
   }
 
   /**
@@ -356,7 +356,7 @@ export class ThumbnailGenerationService {
 
   private evictLeastRecentlyUsed(): void {
     let oldestEntry: [string, CachedThumbnail] | null = null;
-    let oldestTime = Date.now();
+    let oldestTime = Number.POSITIVE_INFINITY;
 
     for (const [key, value] of this.thumbnailCache.entries()) {
       if (value.lastUsed < oldestTime) {
