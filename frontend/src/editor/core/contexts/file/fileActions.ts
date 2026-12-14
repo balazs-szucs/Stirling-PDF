@@ -27,7 +27,10 @@ import {
 import { FileLifecycleManager } from "@editor/contexts/file/lifecycle";
 import { buildQuickKeySet } from "@editor/contexts/file/fileSelectors";
 import { StirlingFile } from "@editor/types/fileContext";
-import { fileStorage } from "@editor/services/fileStorage";
+import {
+  fileStorage,
+  StorageQuotaError,
+} from "@editor/services/fileStorage";
 import { zipFileService } from "@editor/services/zipFileService";
 import { FileAnalyzer } from "@editor/services/fileAnalyzer";
 import { trackPdfUploaded } from "@editor/services/analytics";
@@ -427,6 +430,11 @@ export async function addFiles(
     // Per-chunk persistence promises (kicked off as chunks flush, awaited before
     // return). See flushChunk — we stream writes instead of one batch at the end.
     const persistPromises: Array<Promise<unknown>> = [];
+    // Quota failures are collected and rethrown after every write settles:
+    // logging them and resolving would report files as durably stored when the
+    // browser refused them, and the policy auto-run then reads bytes that are
+    // not there. Other write failures keep the log-and-continue behaviour.
+    const persistQuotaFailures: StorageQuotaError[] = [];
 
     const DISPATCH_CHUNK = 5;
     let flushedStubs = 0;
@@ -460,6 +468,9 @@ export async function addFiles(
             const write = fileStorage
               .storeStirlingFile(sf, stub)
               .catch((error) => {
+                if (error instanceof StorageQuotaError) {
+                  persistQuotaFailures.push(error);
+                }
                 console.error(
                   "Failed to persist file to storage:",
                   sf.name,
@@ -663,6 +674,9 @@ export async function addFiles(
     // addFiles only resolves once every file is durably stored.
     if (enablePersistence && persistPromises.length > 0) {
       await Promise.all(persistPromises);
+    }
+    if (persistQuotaFailures.length > 0) {
+      throw persistQuotaFailures[0];
     }
 
     if (!options.skipUploadTracking && stirlingFiles.length > 0) {

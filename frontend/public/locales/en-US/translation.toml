@@ -5698,6 +5698,10 @@ grid = "Grid view"
 label = "View mode"
 list = "List view"
 
+[fileStorage.quotaFull]
+body = "Browser storage is full, so \"{{name}}\" could not be saved in this browser. Delete files you no longer need, then save it again."
+title = "Browser storage full"
+
 [fileStorage.unreadable]
 body = "\"{{name}}\" is saved in this browser but its contents can no longer be read. Upload the file again to keep working on it."
 title = "File data is unavailable"

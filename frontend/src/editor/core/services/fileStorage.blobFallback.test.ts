@@ -1,6 +1,6 @@
 import { describe, expect, test, afterEach, beforeEach, vi } from "vitest";
 import "fake-indexeddb/auto";
-import { expectConsole } from "@editor/tests/failOnConsole";
+import { allowConsole, expectConsole } from "@editor/tests/failOnConsole";
 
 /**
  * WebKit refuses blob values when it can't write the blob's backing file, so
@@ -308,7 +308,11 @@ describe("storeStirlingFile — blob-value fallback", () => {
     expect(alertMock).not.toHaveBeenCalled();
   });
 
-  test("does not retry a failure a copy can't fix (quota)", async () => {
+  test("a quota refusal is never retried as a copy, and fails as a full-storage error", async () => {
+    expectConsole.error(/browser storage is full/);
+    // Whether orphaned versions from earlier tests get reclaimed (and the
+    // write then retried once) depends on what the shared database holds.
+    allowConsole.warn(/reclaimed .* superseded versions/);
     const { store } = await freshFileStorage();
     IDBObjectStore.prototype.add = function (this: IDBObjectStore) {
       attempts.push("blob");
@@ -316,7 +320,9 @@ describe("storeStirlingFile — blob-value fallback", () => {
     } as typeof IDBObjectStore.prototype.add;
 
     await expect(store("too-big.pdf")).rejects.toThrow(/no space left/);
-    expect(attempts).toEqual(["blob"]);
+    // One attempt, or two (initial + post-reclaim retry): never a copy.
+    expect(attempts.length).toBeGreaterThan(0);
+    expect(attempts.every((attempt) => attempt === "blob")).toBe(true);
   });
 });
 

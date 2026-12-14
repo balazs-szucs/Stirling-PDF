@@ -110,6 +110,42 @@ class StalledWriteError extends Error {
   override name = "StalledWriteError";
 }
 
+/** The browser refused (or would refuse) the write because its storage quota is
+ *  full. Distinct from other write failures so callers can tell the user to free
+ *  space instead of treating the file as durably stored. */
+export class StorageQuotaError extends Error {
+  override name = "StorageQuotaError";
+
+  constructor(
+    readonly fileName: string,
+    readonly size: number,
+    cause?: unknown,
+  ) {
+    // DOMExceptions are not Error instances in every engine, so read the
+    // message structurally rather than with instanceof.
+    const causeMessage = (cause as { message?: unknown } | null | undefined)
+      ?.message;
+    const detail =
+      typeof causeMessage === "string" && causeMessage
+        ? `: ${causeMessage}`
+        : "";
+    super(
+      `Browser storage is full; "${fileName}" (${size} bytes) could not be saved${detail}`,
+    );
+  }
+}
+
+function isQuotaExceededError(error: unknown): boolean {
+  const name = (error as DOMException | null)?.name;
+  const code = (error as { code?: number } | null)?.code;
+  return (
+    name === "QuotaExceededError" ||
+    name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    code === 22 ||
+    code === 1014
+  );
+}
+
 // Size-scaled so a legitimately slow write of a very large file is not cut off.
 const WRITE_STALL_BASE_MS = 5000;
 const WRITE_STALL_BYTES_PER_MS = 10_000;
@@ -279,6 +315,11 @@ class FileStorageService {
   /** Ids whose blob bytes this session has already audited (either way), so
    *  listings don't re-probe every record on every refresh. */
   private readonly auditedRecords = new Set<FileId>();
+  /** Ids already told about a full quota, so a bulk import against a full disk
+   *  alerts once per file, not once per write attempt. Session-scoped on purpose. */
+  private readonly quotaReportedRecords = new Set<FileId>();
+  /** Whether persistent storage has been requested this session. */
+  private persistentStorageRequested = false;
 
   /**
    * Get database connection using centralized manager
@@ -355,6 +396,143 @@ class FileStorageService {
     });
   }
 
+  /** Ask the browser to exempt this origin from automatic eviction. Best-effort
+   *  and once per session: engines without the API (or that refuse) simply keep
+   *  the default eviction policy. */
+  private requestPersistentStorage(): void {
+    if (this.persistentStorageRequested) return;
+    this.persistentStorageRequested = true;
+    try {
+      void navigator.storage?.persist?.().catch(() => undefined);
+    } catch {
+      // Storage unavailable (private mode): nothing to request.
+    }
+  }
+
+  /** Free bytes the origin reports as available, or undefined when the engine
+   *  cannot say (no StorageManager.estimate). Undefined means "attempt the
+   *  write and let a quota refusal be the signal". */
+  private async estimateAvailableBytes(): Promise<number | undefined> {
+    try {
+      if (!("storage" in navigator) || !("estimate" in navigator.storage)) {
+        return undefined;
+      }
+      const estimate = await navigator.storage.estimate();
+      if (estimate.quota === undefined) return undefined;
+      return Math.max(0, estimate.quota - (estimate.usage ?? 0));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Delete superseded versions that nothing surviving descends from, largest
+   *  first, until `neededBytes` is reclaimed or candidates run out. Live leaves
+   *  are never candidates: failing loudly beats deleting the user's files. */
+  private async evictOrphanedVersions(neededBytes: number): Promise<number> {
+    if (neededBytes <= 0) return 0;
+    try {
+      const stubs = await this.getAllStirlingFileStubs();
+      const byId = new Map(stubs.map((s) => [s.id as string, s]));
+      const keep = new Set<string>();
+      for (const stub of stubs) {
+        if (stub.isLeaf === false) continue;
+        let cursor = stub.parentFileId as string | undefined;
+        while (cursor && !keep.has(cursor)) {
+          keep.add(cursor);
+          cursor = byId.get(cursor)?.parentFileId;
+        }
+      }
+      const candidates = stubs
+        .filter((s) => s.isLeaf === false && !keep.has(s.id as string))
+        .sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+      let freed = 0;
+      const doomed: FileId[] = [];
+      for (const candidate of candidates) {
+        doomed.push(candidate.id);
+        freed += candidate.size ?? 0;
+        if (freed >= neededBytes) break;
+      }
+      if (doomed.length === 0) return 0;
+      await this.deleteMultipleStirlingFiles(doomed);
+      console.warn(
+        `[fileStorage] reclaimed ${freed} bytes of superseded versions to make room`,
+      );
+      return freed;
+    } catch (error) {
+      console.warn(
+        "[fileStorage] could not reclaim superseded versions:",
+        error,
+      );
+      return 0;
+    }
+  }
+
+  /** Preflight for one write: when the origin reports too little room for this
+   *  file, first reclaim orphaned versions, then fail with StorageQuotaError
+   *  before a doomed write is attempted. */
+  private async ensureCapacityFor(
+    record: StoredStirlingFileRecord,
+  ): Promise<void> {
+    const available = await this.estimateAvailableBytes();
+    if (available === undefined || available >= record.size) return;
+    await this.evictOrphanedVersions(record.size - available);
+    const after = await this.estimateAvailableBytes();
+    if (after !== undefined && after < record.size) {
+      this.reportQuotaFull(record);
+      throw new StorageQuotaError(record.name, record.size);
+    }
+  }
+
+  /** Add, with one quota recovery: reclaim orphans and retry once. A second
+   *  refusal (or nothing to reclaim) is reported and rethrown as
+   *  StorageQuotaError, so no caller can mistake it for a stored file. */
+  private async addWithQuotaRecovery(
+    db: IDBDatabase,
+    record: StoredStirlingFileRecord,
+    deadlineMs?: number,
+  ): Promise<void> {
+    try {
+      await this.addFileRecord(db, record, deadlineMs);
+    } catch (error) {
+      if (!isQuotaExceededError(error)) throw error;
+      const freed = await this.evictOrphanedVersions(record.size);
+      if (freed <= 0) {
+        this.reportQuotaFull(record);
+        throw new StorageQuotaError(record.name, record.size, error);
+      }
+      try {
+        await this.addFileRecord(db, record, deadlineMs);
+      } catch (retryError) {
+        if (isQuotaExceededError(retryError)) {
+          this.reportQuotaFull(record);
+          throw new StorageQuotaError(record.name, record.size, retryError);
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  /** One console error and one toast per file that could not be saved. */
+  private reportQuotaFull(record: StoredStirlingFileRecord): void {
+    if (this.quotaReportedRecords.has(record.id)) return;
+    this.quotaReportedRecords.add(record.id);
+    console.error(
+      `[fileStorage] browser storage is full; "${record.name}" (${record.size} bytes) was not saved`,
+    );
+    alert({
+      alertType: "warning",
+      title: i18n.t("fileStorage.quotaFull.title", "Browser storage full"),
+      body: i18n.t(
+        "fileStorage.quotaFull.body",
+        'Browser storage is full, so "{{name}}" could not be saved in this browser. Delete files you no longer need, then save it again.',
+        { name: record.name },
+      ),
+      privateBody: true,
+      expandable: false,
+      durationMs: 8000,
+    });
+  }
+
   /**
    * Store a StirlingFile with its metadata from StirlingFileStub
    */
@@ -362,6 +540,7 @@ class FileStorageService {
     stirlingFile: StirlingFile,
     stub: StirlingFileStub,
   ): Promise<void> {
+    this.requestPersistentStorage();
     const db = await this.getDatabase();
 
     const record: StoredStirlingFileRecord = {
@@ -423,10 +602,16 @@ class FileStorageService {
       classificationLocked: stub.classificationLocked,
     };
 
+    await this.ensureCapacityFor(record);
+
     const deadline = writeStallDeadlineMs(stirlingFile.size);
     try {
       const unproven = record.data instanceof Blob && !this.blobWriteVerified;
-      await this.addFileRecord(db, record, unproven ? deadline : undefined);
+      await this.addWithQuotaRecovery(
+        db,
+        record,
+        unproven ? deadline : undefined,
+      );
     } catch (error) {
       // Recoverable: re-add as a copy. A refusal also stops offering blobs; a stall
       // may only be queueing, so it proves nothing about the engine.
@@ -439,7 +624,7 @@ class FileStorageService {
       }
       record.data = await copyBlobBytes(record.data);
       // A stall can leave the store wedged; never let the copy hold the upload.
-      await this.addFileRecord(db, record, deadline);
+      await this.addWithQuotaRecovery(db, record, deadline);
       return;
     }
     if (record.data instanceof Blob) this.blobWriteVerified = true;
@@ -1271,12 +1456,14 @@ class FileStorageService {
     let fileCount: number;
     let available = 0;
     let quota: number | undefined;
+    let originUsage: number | undefined;
 
     try {
       // Get browser quota for context
       if ("storage" in navigator && "estimate" in navigator.storage) {
         const estimate = await navigator.storage.estimate();
         quota = estimate.quota;
+        originUsage = estimate.usage;
         available = estimate.quota || 0;
       }
 
@@ -1285,9 +1472,11 @@ class FileStorageService {
       used = stubs.reduce((total, stub) => total + (stub?.size || 0), 0);
       fileCount = stubs.length;
 
-      // Adjust available space
+      // Adjust available space. The origin-wide usage counts thumbnails and
+      // other stores too, so it is the honest subtrahend when the engine
+      // reports it; our own file bytes are the fallback.
       if (quota) {
-        available = quota - used;
+        available = Math.max(0, quota - (originUsage ?? used));
       }
     } catch (error) {
       console.warn("Could not get storage stats:", error);
