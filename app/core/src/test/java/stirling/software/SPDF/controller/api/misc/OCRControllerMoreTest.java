@@ -586,9 +586,9 @@ class OCRControllerMoreTest {
                         .thenAnswer(
                                 inv -> {
                                     List<String> cmd = inv.getArgument(0);
-                                    // gs command form: gs -dNumRenderingThreads=N
+                                    // gs command form: gs -dSAFER -dNumRenderingThreads=N
                                     // -sDEVICE=pdfwrite -dFILTERIMAGE -o out in
-                                    Path out = Path.of(cmd.get(5));
+                                    Path out = Path.of(cmd.get(6));
                                     Files.writeString(out, "no-images-pdf");
                                     return gsResult;
                                 });

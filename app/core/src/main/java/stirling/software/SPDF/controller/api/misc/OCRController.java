@@ -394,6 +394,7 @@ public class OCRController {
                 List<String> gsCommand =
                         Arrays.asList(
                                 "gs",
+                                "-dSAFER",
                                 "-dNumRenderingThreads="
                                         + ProcessExecutor.getInstance(
                                                         ProcessExecutor.Processes.GHOSTSCRIPT)

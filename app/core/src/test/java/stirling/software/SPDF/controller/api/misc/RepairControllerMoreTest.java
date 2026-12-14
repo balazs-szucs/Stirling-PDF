@@ -126,12 +126,12 @@ class RepairControllerMoreTest {
                 ProcessExecutor gsExecutor = mock(ProcessExecutor.class);
                 ProcessExecutorResult okResult = resultWithRc(0);
 
-                // gs command: ("gs", "-dNumRenderingThreads=N", "-o", <outputPath>, ...)
+                // gs command: ("gs", "-dSAFER", "-dNumRenderingThreads=N", "-o", <outputPath>, ...)
                 when(gsExecutor.runCommandWithOutputHandling(any()))
                         .thenAnswer(
                                 inv -> {
                                     List<String> cmd = inv.getArgument(0);
-                                    writeValidPdfTo(Path.of(cmd.get(3)));
+                                    writeValidPdfTo(Path.of(cmd.get(4)));
                                     return okResult;
                                 });
 

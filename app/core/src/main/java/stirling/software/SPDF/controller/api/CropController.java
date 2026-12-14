@@ -431,6 +431,7 @@ public class CropController {
             List<String> command =
                     List.of(
                             "gs",
+                            "-dSAFER",
                             "-dNumRenderingThreads=" + processExecutor.threadBudget(),
                             "-sDEVICE=pdfwrite",
                             "-dUseCropBox",

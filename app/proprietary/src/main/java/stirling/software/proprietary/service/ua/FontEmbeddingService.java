@@ -259,12 +259,13 @@ public class FontEmbeddingService {
     private static List<String> command(Path input, Path output, Path workingDir) {
         List<String> command = new ArrayList<>();
         command.add("gs");
+        command.add("-dSAFER");
         command.add(
                 "-dNumRenderingThreads="
                         + ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT)
                                 .threadBudget());
-        command.add("--permit-file-read=" + workingDir.toAbsolutePath());
-        command.add("--permit-file-write=" + workingDir.toAbsolutePath());
+        command.add("--permit-file-read=" + workingDir.toAbsolutePath() + "/*");
+        command.add("--permit-file-write=" + workingDir.toAbsolutePath() + "/*");
         command.add("-sDEVICE=pdfwrite");
         command.add("-dEmbedAllFonts=true");
         command.add("-dSubsetFonts=true");

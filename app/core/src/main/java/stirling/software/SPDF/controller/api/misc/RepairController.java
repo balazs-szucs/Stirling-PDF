@@ -98,6 +98,7 @@ public class RepairController {
                 try {
                     List<String> gsCommand = new ArrayList<>();
                     gsCommand.add("gs");
+                    gsCommand.add("-dSAFER");
                     gsCommand.add(
                             "-dNumRenderingThreads="
                                     + ProcessExecutor.getInstance(

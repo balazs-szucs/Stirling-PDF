@@ -44,6 +44,7 @@ public class ColorSpaceConversionStrategy extends ReplaceAndInvertColorStrategy 
 
             List<String> command = new ArrayList<>();
             command.add("gs");
+            command.add("-dSAFER");
             command.add(
                     "-dNumRenderingThreads="
                             + ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT)

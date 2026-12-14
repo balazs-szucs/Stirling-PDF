@@ -207,15 +207,16 @@ public class ConvertPDFToPDFA {
 
         List<String> command = new ArrayList<>(25);
         command.add("gs");
+        command.add("-dSAFER");
         command.add(
                 "-dNumRenderingThreads="
                         + ProcessExecutor.getInstance(ProcessExecutor.Processes.GHOSTSCRIPT)
                                 .threadBudget());
-        command.add("--permit-file-read=" + workingDir.toAbsolutePath());
+        command.add("--permit-file-read=" + workingDir.toAbsolutePath() + "/*");
         command.add("--permit-file-read=" + colorProfiles.rgb().toAbsolutePath());
         command.add("--permit-file-read=" + colorProfiles.gray().toAbsolutePath());
         command.add("--permit-file-read=" + inputPdf.toAbsolutePath());
-        command.add("--permit-file-write=" + workingDir.toAbsolutePath());
+        command.add("--permit-file-write=" + workingDir.toAbsolutePath() + "/*");
         command.add("-dPDFX=" + profile.getPdfxVersion());
         command.add("-dCompatibilityLevel=" + profile.getCompatibilityLevel());
         command.add("-sDEVICE=pdfwrite");
