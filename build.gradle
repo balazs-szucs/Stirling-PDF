@@ -211,6 +211,11 @@ subprojects {
         }
     }
 
+    tasks.withType(Test).configureEach {
+        // Half the available CPUs, capped: each fork is a full JVM with its own heap.
+        maxParallelForks = Math.min(4, Math.max(1, (Runtime.runtime.availableProcessors().intdiv(2)) as int))
+    }
+
     repositories {
         if (!rootProject.ext.mavenUrl.isEmpty()) {
             maven {
@@ -767,12 +772,6 @@ tasks.register('buildRestartHelper', Jar) {
     doLast {
         println "restart-helper.jar created at: ${destinationDirectory.get()}/restart-helper.jar"
     }
-}
-
-tasks.withType(Test).configureEach {
-    // maxParallelForks: parallelise JUnit across cores
-    // Half of available CPUs is a safe default; bump if your tests are I/O-bound.
-    maxParallelForks = Math.max(1, (Runtime.runtime.availableProcessors().intdiv(2)) as int)
 }
 
 // ----------------------------------------------------------------------------
