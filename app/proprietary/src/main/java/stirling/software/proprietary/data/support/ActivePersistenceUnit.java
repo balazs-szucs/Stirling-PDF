@@ -1,5 +1,7 @@
 package stirling.software.proprietary.data.support;
 
+import java.util.Optional;
+
 import javax.sql.DataSource;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -37,12 +39,14 @@ public class ActivePersistenceUnit {
     @ConfigProperty(name = "system.datasource.enableCustomDatabase", defaultValue = "false")
     boolean customDatabase;
 
-    @ConfigProperty(name = "stirling.flavor", defaultValue = "")
-    String flavor;
+    // Optional: an empty STIRLING_FLAVOR env var (common in dotenv files) would otherwise fail
+    // String injection with SRCFG00040 and break every persistence producer.
+    @ConfigProperty(name = "stirling.flavor")
+    Optional<String> flavor;
 
     // Same lines as Spring's DatabaseConfig; the DB migration test greps for them
     void logSelection(@Observes StartupEvent event) {
-        if ("saas".equals(flavor)) {
+        if ("saas".equals(flavor.orElse(""))) {
             return;
         }
         log.info(
