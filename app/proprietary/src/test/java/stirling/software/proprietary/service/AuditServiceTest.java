@@ -40,6 +40,7 @@ import stirling.software.proprietary.audit.Audited;
 import stirling.software.proprietary.config.AuditConfigurationProperties;
 import stirling.software.proprietary.security.service.JwtServiceInterface;
 import stirling.software.proprietary.testsupport.web.MockHttpServletRequest;
+import stirling.software.proprietary.util.SecretMasker;
 
 @ExtendWith(MockitoExtension.class)
 class AuditServiceTest {
@@ -870,5 +871,36 @@ class AuditServiceTest {
     /** Simple controller used as join-point target. */
     public static class SampleController {
         public void sample() {}
+
+        public void sample(String key, Object request) {}
+    }
+
+    @Test
+    void masksTheValueOfASecretSettingChangedOnItsOwn() throws Exception {
+        InvocationContext jp = org.mockito.Mockito.mock(InvocationContext.class);
+        org.mockito.Mockito.when(jp.getMethod())
+                .thenReturn(SampleController.class.getMethod("sample", String.class, Object.class));
+        org.mockito.Mockito.when(jp.getParameters())
+                .thenReturn(new Object[] {"premium.key", Map.of("value", "licence-abc")});
+        Map<String, Object> data = new HashMap<>();
+
+        service.addMethodArguments(data, jp, AuditLevel.VERBOSE);
+
+        assertThat(data).containsEntry("arg_key", "premium.key");
+        assertThat(data).containsEntry("arg_request", SecretMasker.REDACTED);
+    }
+
+    @Test
+    void keepsTheValueOfAnOrdinarySettingChangedOnItsOwn() throws Exception {
+        InvocationContext jp = org.mockito.Mockito.mock(InvocationContext.class);
+        org.mockito.Mockito.when(jp.getMethod())
+                .thenReturn(SampleController.class.getMethod("sample", String.class, Object.class));
+        org.mockito.Mockito.when(jp.getParameters())
+                .thenReturn(new Object[] {"ui.appName", Map.of("value", "Docs")});
+        Map<String, Object> data = new HashMap<>();
+
+        service.addMethodArguments(data, jp, AuditLevel.VERBOSE);
+
+        assertThat(String.valueOf(data.get("arg_request"))).contains("Docs");
     }
 }

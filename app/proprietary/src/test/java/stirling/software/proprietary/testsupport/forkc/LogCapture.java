@@ -82,6 +82,11 @@ public final class LogCapture extends Handler implements AutoCloseable {
         return new LogCapture(Logger.getLogger(type.getName()), level);
     }
 
+    /** Attaches to the logger with this literal name (for named loggers, not classes). */
+    public static LogCapture attachNamed(String name) {
+        return new LogCapture(Logger.getLogger(name), null);
+    }
+
     public static LogCapture attach(Class<?> type) {
         return attach(type, null);
     }

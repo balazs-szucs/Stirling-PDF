@@ -79,6 +79,9 @@ public class SecurityConfiguration implements SecurityFilterChainProvider {
 
     private static final int REMEMBER_ME_SECONDS = 14 * 24 * 60 * 60;
 
+    private static final Pattern HEADER_SPLITTING =
+            Pattern.compile("[\\x00-\\x08\\x0A-\\x1F\\x7F]");
+
     private final CustomUserDetailsService userDetailsService;
     private final UserService userService;
     private final boolean loginEnabledValue;
@@ -129,16 +132,17 @@ public class SecurityConfiguration implements SecurityFilterChainProvider {
     }
 
     /**
-     * Allows non-ASCII header values (e.g. "Remote-User: Dvořák" from Authelia) while still
-     * rejecting control characters; parameter values may also carry newlines.
+     * Proxies send raw UTF-8 headers (Cf-Ipcity, Remote-User) that decode into C1 controls, so
+     * allow those and tab but still reject C0 controls (CR, LF, NUL...) and DEL. Parameter values
+     * may also carry newlines.
      */
     @Produces
     @Singleton
     public StrictHttpFirewall httpFirewall() {
         StrictHttpFirewall firewall = new StrictHttpFirewall();
-        Pattern allowedChars = Pattern.compile("[\\p{IsAssigned}&&[^\\p{IsControl}]]*");
         firewall.setAllowedHeaderValues(
-                headerValue -> headerValue != null && allowedChars.matcher(headerValue).matches());
+                headerValue ->
+                        headerValue != null && !HEADER_SPLITTING.matcher(headerValue).find());
         Pattern allowedParamChars = Pattern.compile("[\\p{IsAssigned}&&[^\\p{IsControl}]\\r\\n]*");
         firewall.setAllowedParameterValues(
                 parameterValue ->

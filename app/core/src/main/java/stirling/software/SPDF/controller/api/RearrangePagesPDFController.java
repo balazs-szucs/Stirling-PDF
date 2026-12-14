@@ -169,6 +169,7 @@ public class RearrangePagesPDFController {
             newPageOrder.add(i);
             newPageOrder.add(totalPages - i - 1);
         }
+        if (totalPages % 2 == 1) newPageOrder.add(totalPages / 2);
         return newPageOrder;
     }
 

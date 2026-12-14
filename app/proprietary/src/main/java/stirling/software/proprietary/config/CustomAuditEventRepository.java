@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import stirling.software.common.annotations.Async;
 import stirling.software.proprietary.audit.AuditEvent;
 import stirling.software.proprietary.audit.AuditEventRepository;
+import stirling.software.proprietary.audit.AuditLogStream;
 import stirling.software.proprietary.model.security.PersistentAuditEvent;
 import stirling.software.proprietary.repository.PersistentAuditEventRepository;
 import stirling.software.proprietary.util.SecretMasker;
@@ -33,6 +34,7 @@ public class CustomAuditEventRepository implements AuditEventRepository {
 
     private final PersistentAuditEventRepository repo;
     private final ObjectMapper mapper;
+    private final AuditLogStream logStream;
 
     /* ── READ side intentionally inert (endpoint disabled) ── */
     @Override
@@ -73,12 +75,15 @@ public class CustomAuditEventRepository implements AuditEventRepository {
 
             String source = MDC.get("auditSource");
 
+            String principal = safePrincipal(ev.getPrincipal());
+            logStream.write(ev.getTimestamp(), principal, ev.getType(), source, clean);
+
             String auditEventData = mapper.writeValueAsString(clean);
             log.debug("AuditEvent data (JSON): {}", auditEventData);
 
             PersistentAuditEvent ent =
                     PersistentAuditEvent.builder()
-                            .principal(safePrincipal(ev.getPrincipal()))
+                            .principal(principal)
                             .type(ev.getType())
                             .source(source)
                             .data(auditEventData)

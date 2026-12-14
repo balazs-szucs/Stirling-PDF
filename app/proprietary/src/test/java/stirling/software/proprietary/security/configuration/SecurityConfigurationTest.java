@@ -1,8 +1,10 @@
 package stirling.software.proprietary.security.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -10,10 +12,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import stirling.software.common.model.ApplicationProperties;
 import stirling.software.common.security.PasswordEncoder;
 import stirling.software.common.security.web.CorsConfiguration;
 import stirling.software.common.security.web.CorsConfigurationSource;
+import stirling.software.common.security.web.RequestRejectedException;
 import stirling.software.common.security.web.SecurityFilterChain;
 import stirling.software.common.security.web.StrictHttpFirewall;
 import stirling.software.common.security.web.UrlBasedCorsConfigurationSource;
@@ -95,10 +100,35 @@ class SecurityConfigurationTest {
     class StandaloneBeans {
 
         @Test
-        @DisplayName("httpFirewall allows non-ASCII header values but rejects control chars")
+        @DisplayName("httpFirewall lets proxy header values through but rejects header splitting")
         void httpFirewall() {
             StrictHttpFirewall firewall = newConfig(true).httpFirewall();
             assertThat(firewall).isInstanceOf(StrictHttpFirewall.class);
+            // Raw UTF-8 "Brno-Žabovřesky" read as Latin-1 holds C1 controls (0x99).
+            String mojibake =
+                    new String(
+                            "Brno-Žabovřesky".getBytes(StandardCharsets.UTF_8),
+                            StandardCharsets.ISO_8859_1);
+            for (String value : List.of("Dvořák", mojibake, "a\tb")) {
+                MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+                request.addHeader("Cf-Ipcity", value);
+                assertThat(firewall.getFirewalledRequest(request).getHeader("Cf-Ipcity"))
+                        .isEqualTo(value);
+            }
+            for (String value :
+                    List.of(
+                            "a\r\nSet-Cookie: x",
+                            "a\nb",
+                            "a\u0000b",
+                            "a\u0001b",
+                            "a\u001bb",
+                            "a\u007fb")) {
+                MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+                request.addHeader("X-Test", value);
+                HttpServletRequest firewalled = firewall.getFirewalledRequest(request);
+                assertThatThrownBy(() -> firewalled.getHeader("X-Test"))
+                        .isInstanceOf(RequestRejectedException.class);
+            }
         }
 
         @Test

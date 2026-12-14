@@ -18,7 +18,6 @@ dependencies {
     implementation project(':common')
     implementation 'org.apache.httpcomponents.client5:httpclient5:5.6'
     implementation "com.stirling:stirling-office-convert-lineart:$officeConvertVersion"
-    api "com.google.guava:guava:${guavaVersion}"
 
     // One datasource + persistence unit per database kind; the active one is chosen at runtime.
     api 'io.quarkus:quarkus-hibernate-orm'
@@ -70,11 +69,6 @@ dependencies {
     if ((project.findProperty('bundleOnnxRuntime') ?: 'false').toString().toBoolean()) {
         runtimeOnly "com.microsoft.onnxruntime:onnxruntime:$onnxruntimeVersion"
     }
-
-    // jinjava/jjwt transitively request older Jackson 2 versions; declare the current
-    // version directly so it is selected consistently (root build.gradle pins are the fallback).
-    runtimeOnly "com.fasterxml.jackson.core:jackson-core:${jackson2Version}"
-    runtimeOnly "com.fasterxml.jackson.core:jackson-databind:${jackson2Version}"
 
     implementation("com.hubspot.jinjava:jinjava:${jinjavaVersion}") {
         // Compile-time-only annotation artifacts (class-retention annotations, not needed at

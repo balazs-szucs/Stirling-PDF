@@ -20,6 +20,7 @@ import stirling.software.common.web.RequestContextHolder;
 import stirling.software.common.web.ServletRequestAttributes;
 import stirling.software.proprietary.config.AuditConfigurationProperties;
 import stirling.software.proprietary.service.AuditService;
+import stirling.software.proprietary.util.SecretMasker;
 
 /** Aspect for processing {@link Audited} annotations. */
 @Audited
@@ -123,7 +124,9 @@ public class AuditAspect {
 
             if (includeResult && result != null) {
                 // Use safe string conversion with size limiting
-                auditData.put("result", auditService.safeToString(result, 1000));
+                auditData.put(
+                        "result",
+                        auditService.safeToString(SecretMasker.maskValue("result", result), 1000));
             }
 
             return result;

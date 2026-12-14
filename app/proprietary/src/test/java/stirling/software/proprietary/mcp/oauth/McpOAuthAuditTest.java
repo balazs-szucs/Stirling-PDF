@@ -21,6 +21,7 @@ import stirling.software.common.web.MediaType;
 import stirling.software.common.web.RequestContextHolder;
 import stirling.software.common.web.ServletRequestAttributes;
 import stirling.software.proprietary.audit.AuditAspect;
+import stirling.software.proprietary.audit.AuditLogStream;
 import stirling.software.proprietary.audit.ControllerAuditAspect;
 import stirling.software.proprietary.config.AuditConfigurationProperties;
 import stirling.software.proprietary.config.CustomAuditEventRepository;
@@ -54,7 +55,9 @@ class McpOAuthAuditTest {
         audit.setCaptureOperationResults(true);
         var config = new AuditConfigurationProperties(properties);
         var persisted = mock(PersistentAuditEventRepository.class);
-        var writer = new CustomAuditEventRepository(persisted, JsonMapper.builder().build());
+        var writer =
+                new CustomAuditEventRepository(
+                        persisted, JsonMapper.builder().build(), mock(AuditLogStream.class));
         var service = new AuditService(writer, config, true, null, null);
 
         var keys = mock(KeyPersistenceServiceInterface.class);
