@@ -245,6 +245,7 @@ export class TauriBackendService {
   }
 
   private async waitForPort(): Promise<void> {
+    const deadline = Date.now() + TauriBackendService.STARTUP_GRACE_MS;
     while (true) {
       try {
         const port = await invoke<number | null>("get_backend_port");
@@ -258,6 +259,9 @@ export class TauriBackendService {
         }
       } catch (error) {
         console.error("Failed to get backend port:", error);
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("Timed out waiting for backend port");
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }

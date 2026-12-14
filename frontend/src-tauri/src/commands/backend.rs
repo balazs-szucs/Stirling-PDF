@@ -477,7 +477,9 @@ fn run_stirling_pdf_jar(
         .env(
             "STIRLING_PDF_SHUTDOWN_FILE",
             shutdown_file.to_str().unwrap(),
-        );
+        )
+        .set_process_group(true)
+        .kill_on_drop(true);
 
     add_log("⚙️ Starting backend with bundled JRE...".to_string());
 
@@ -565,6 +567,7 @@ fn monitor_backend_output(
                 }
                 tauri_plugin_shell::process::CommandEvent::Error(error) => {
                     add_log(format!("❌ Backend process error: {}", error));
+                    BACKEND_EXITED.store(true, Ordering::Release);
                 }
                 tauri_plugin_shell::process::CommandEvent::Terminated(payload) => {
                     add_log(format!(
@@ -584,6 +587,7 @@ fn monitor_backend_output(
                         }
                     }
                     BACKEND_EXITED.store(true, Ordering::Release);
+                    *BACKEND_PORT.lock().unwrap() = None;
                     let mut process_guard = BACKEND_PROCESS.lock().unwrap();
                     *process_guard = None;
                 }

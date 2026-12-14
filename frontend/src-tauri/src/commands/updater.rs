@@ -101,11 +101,21 @@ pub async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, Stri
 pub async fn download_and_install_update(app: AppHandle) -> Result<(), String> {
     add_log("📥 Starting update download and install...".to_string());
 
-    let updater = app.updater().map_err(|e| {
-        let msg = format!("Updater plugin unavailable: {}", e);
-        add_log(format!("⚠️ {}", msg));
-        msg
-    })?;
+    let hook_app = app.clone();
+    let updater = app
+        .updater_builder()
+        .on_before_exit(move || {
+            // Windows installs exit the process right after this hook, bypassing
+            // ExitRequested — stop the backend here or it orphans holding install locks.
+            crate::commands::backend::cleanup_backend();
+            hook_app.cleanup_before_exit();
+        })
+        .build()
+        .map_err(|e| {
+            let msg = format!("Updater plugin unavailable: {}", e);
+            add_log(format!("⚠️ {}", msg));
+            msg
+        })?;
 
     let update = updater
         .check()
@@ -140,6 +150,7 @@ pub async fn download_and_install_update(app: AppHandle) -> Result<(), String> {
             },
             move || {
                 add_log("✅ Download finished, applying update...".to_string());
+                crate::commands::backend::cleanup_backend();
                 let _ = app_finish.emit("update-download-finished", ());
             },
         )
