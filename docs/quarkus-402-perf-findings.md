@@ -478,6 +478,20 @@ Stopped at 36: finishing the spike means harvesting the remaining constants into
 in-repo `META-INF/native-image` config (not CLI flags) and enabling the extensions in
 the desktop task — a deliberate follow-up, not more blind iterations. No binary linked.
 
+**Builds 37–38 (config codified, stopped):** the accumulated CLI flags were codified into
+`app/core/src/main/resources/META-INF/native-image/stirling.software/stirling-pdf/native-image.properties`
+(deduped runtime-init list + build-25 build-time list + the six exact overrides). Build 37
+(repo config only, no CLI init flags) reproduced build 36's `AffineTransform` stop exactly
+(2m03s), proving equivalence. Build 38 added bulk `--initialize-at-build-time=java.awt.geom`
+(cleared `AffineTransform`); next named class: `java.awt.image.ComponentColorModel`. The
+remaining tail is the `java.awt.image` constant family — same safe-value pattern, unknown
+count. Stopped at 38 builds: the in-tree config is the durable artifact; finishing needs
+the constant harvest completed in that file plus a desktop-task native target, as a
+deliberate follow-up. Disk note: build 37's first attempt died on `No space left on
+device` (98% full from other sessions' Docker images/build cache) — pruned dangling
+images only (2 GB; the 39.7 GB "reclaimable" estimate shared layers with active images),
+active images untouched.
+
 **Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
 Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
 Stirling static-state holders, commons-compress Zstd×2, JJWT Randoms, POI

@@ -181,7 +181,7 @@ tasks.register('npmInstall', Exec) {
     enabled = buildWithFrontend
     group = 'frontend'
     description = 'Install frontend dependencies'
-    workingDir frontendDir
+    workingDir = frontendDir
     commandLine = Os.isFamily(Os.FAMILY_WINDOWS) ? ['cmd', '/c', 'npm', 'ci', '--prefer-offline'] : ['npm', 'ci', '--prefer-offline']
     inputs.file(new File(frontendDir, 'package.json'))
     inputs.file(new File(frontendDir, 'package-lock.json'))
@@ -221,7 +221,7 @@ tasks.register('npmBuild', Exec) {
     enabled = buildWithFrontend
     group = 'frontend'
     description = 'Build editor frontend application'
-    workingDir file('../..')
+    workingDir = file('../..')
     commandLine = ['task', frontendBuildTask]
     inputs.dir(new File(frontendEditorDir, 'src'))
     inputs.dir(new File(frontendEditorDir, 'public'))
