@@ -287,6 +287,11 @@ public final class StaticResourceServer {
                 && handler.getCacheControl().getHeaderValue() != null) {
             response.setHeader("Cache-Control", handler.getCacheControl().getHeaderValue());
         }
+        // Precompressed handlers can serve br/gzip or identity for the same URL; every
+        // response, including 304/416 and identity, must carry the cache-key selector.
+        if (handler.isPrecompressed() || found.encoding() != null) {
+            response.setHeader("Vary", "Accept-Encoding");
+        }
         String etag = found.etag();
         String ifNoneMatch = request.getHeader("If-None-Match");
         if (etag != null) {
@@ -313,7 +318,6 @@ public final class StaticResourceServer {
         response.setContentType(type);
         if (found.encoding() != null) {
             response.setHeader("Content-Encoding", found.encoding());
-            response.addHeader("Vary", "Accept-Encoding");
         }
         response.setHeader("Accept-Ranges", "bytes");
         boolean head = "HEAD".equals(request.getMethod());

@@ -385,6 +385,17 @@ class WebMvcConfigTest {
             assertThat(resolve("br;q=nope, gzip, br")).isEqualTo("br");
         }
 
+        @Test
+        @DisplayName("identity responses on precompressed handlers still vary by Accept-Encoding")
+        void identityResponseSetsVary() throws IOException {
+            FakeHttpServletResponse response = new FakeHttpServletResponse();
+            assertThat(server.handle(request("/app.js", "identity"), response, "/app.js")).isTrue();
+
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.getHeader("Content-Encoding")).isNull();
+            assertThat(response.getHeader("Vary")).contains("Accept-Encoding");
+        }
+
         private void writeVariants() throws IOException {
             Files.writeString(tempDir.resolve("app.js.br"), "br");
             Files.writeString(tempDir.resolve("app.js.gz"), "gz");
