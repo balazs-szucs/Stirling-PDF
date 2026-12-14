@@ -28,9 +28,18 @@ public class OpenApiJsonDefault {
 
     private static final String BASE = "/v1/api-docs";
 
+    // "management" is reserved in SmallRye OpenAPI config (management.enabled), so the document is
+    // registered as management-api while the public springdoc URL stays /v1/api-docs/management.
+    private static final Map<String, String> DOCUMENT_ALIASES =
+            Map.of("management", "management-api");
+
     @Inject OpenApiDocumentService documentService;
 
     private final Map<String, CachedDocument> cache = new ConcurrentHashMap<>();
+
+    static String documentName(String requestName) {
+        return DOCUMENT_ALIASES.getOrDefault(requestName, requestName);
+    }
 
     void init(@Observes Router router) {
         router.routeWithRegex(BASE + "(/[^/]+)?")
@@ -48,7 +57,8 @@ public class OpenApiJsonDefault {
                                     path.length() > BASE.length()
                                             ? path.substring(BASE.length() + 1)
                                             : "";
-                            CachedDocument doc = cache.computeIfAbsent(name, this::load);
+                            CachedDocument doc =
+                                    cache.computeIfAbsent(documentName(name), this::load);
                             if (doc == null) {
                                 ctx.next();
                                 return;

@@ -101,7 +101,9 @@ public final class SpringDocConfig {
         }
     }
 
-    @OpenApiFilter(stages = OpenApiFilter.RunStage.RUNTIME_STARTUP, documentNames = "management")
+    @OpenApiFilter(
+            stages = OpenApiFilter.RunStage.RUNTIME_STARTUP,
+            documentNames = "management-api")
     public static class ManagementApi implements OASFilter {
         @Override
         public void filterOpenAPI(OpenAPI openAPI) {

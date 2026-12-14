@@ -24,7 +24,7 @@ import io.quarkus.smallrye.openapi.OpenApiFilter;
         documentNames = {
             OpenApiFilter.DEFAULT_DOCUMENT_NAME,
             "file-processing",
-            "management",
+            "management-api",
             "system"
         })
 public class SpringDocCompatFilter implements OASFilter {
