@@ -91,6 +91,20 @@ class ProcessExecutorTest {
     }
 
     @Test
+    void testValidateCommand_rejectsGhostscriptUnsafeFlags() {
+        for (String flag :
+                List.of("-dNOSAFER", "-dNOSAFER=1", "-dDELAYSAFER", "-dDELAYSAFER=true")) {
+            IllegalArgumentException ex =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> invokeValidateCommand(getExecutor(), List.of("gs", flag)));
+            assertTrue(ex.getMessage().contains("SAFER"), ex.getMessage());
+        }
+        assertDoesNotThrow(
+                () -> invokeValidateCommand(getExecutor(), List.of("gs", "-dSAFER", "--version")));
+    }
+
+    @Test
     void testGetInstance_returnsSameInstance() {
         ProcessExecutor e1 = ProcessExecutor.getInstance(ProcessExecutor.Processes.QPDF);
         ProcessExecutor e2 = ProcessExecutor.getInstance(ProcessExecutor.Processes.QPDF);

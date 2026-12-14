@@ -409,6 +409,51 @@ class GeneralUtilsMoreTest {
         }
 
         @Test
+        @DisplayName("command runs Ghostscript in SAFER mode with a bounded render thread count")
+        void commandIncludesSaferAndThreadBudget() throws Exception {
+            ProcessExecutor.ProcessExecutorResult result =
+                    mock(ProcessExecutor.ProcessExecutorResult.class);
+            when(result.getMessages()).thenReturn("");
+            when(result.getRc()).thenReturn(0);
+
+            ProcessExecutor executor = mock(ProcessExecutor.class);
+            when(executor.threadBudget()).thenReturn(2);
+            java.util.concurrent.atomic.AtomicReference<List<String>> captured =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            Mockito.doAnswer(
+                            invocation -> {
+                                List<String> command = invocation.getArgument(0);
+                                captured.set(List.copyOf(command));
+                                String outArg =
+                                        command.stream()
+                                                .filter(a -> a.startsWith("-sOutputFile="))
+                                                .findFirst()
+                                                .orElseThrow();
+                                Files.writeString(
+                                        Path.of(outArg.substring("-sOutputFile=".length())),
+                                        "optimized");
+                                return result;
+                            })
+                    .when(executor)
+                    .runCommandWithOutputHandling(Mockito.anyList());
+
+            try (MockedStatic<ProcessExecutor> mocked = Mockito.mockStatic(ProcessExecutor.class)) {
+                mocked.when(
+                                () ->
+                                        ProcessExecutor.getInstance(
+                                                ProcessExecutor.Processes.GHOSTSCRIPT))
+                        .thenReturn(executor);
+                byte[] optimized = GeneralUtils.optimizePdfWithGhostscript(new byte[] {1, 2, 3});
+                assertThat(new String(optimized, java.nio.charset.StandardCharsets.UTF_8))
+                        .isEqualTo("optimized");
+            }
+
+            assertThat(captured.get())
+                    .contains("-dSAFER", "-dNumRenderingThreads=2")
+                    .noneMatch(a -> a.startsWith("-dNOSAFER") || a.startsWith("-dDELAYSAFER"));
+        }
+
+        @Test
         @DisplayName("detected critical Ghostscript error is rethrown")
         void criticalErrorDetected() throws Exception {
             ProcessExecutor.ProcessExecutorResult result =

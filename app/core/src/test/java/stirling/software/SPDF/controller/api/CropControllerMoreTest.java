@@ -151,10 +151,12 @@ class CropControllerMoreTest {
                         .thenReturn(executor);
                 // Identity Ghostscript: the mock copies its input to the -o
                 // path so the merge step reads back a valid document.
+                java.util.List<java.util.List<String>> commands = new java.util.ArrayList<>();
                 when(executor.runCommandWithOutputHandling(any()))
                         .thenAnswer(
                                 invocation -> {
                                     List<String> command = invocation.getArgument(0);
+                                    commands.add(command);
                                     Path in = Path.of(command.get(command.size() - 1));
                                     Path out = Path.of(command.get(command.indexOf("-o") + 1));
                                     Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
@@ -166,6 +168,18 @@ class CropControllerMoreTest {
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
                 assertThat(response.getBody()).isNotNull();
                 verify(executor).runCommandWithOutputHandling(any());
+                assertThat(commands)
+                        .isNotEmpty()
+                        .allSatisfy(
+                                command -> {
+                                    assertThat(command).contains("-dSAFER");
+                                    assertThat(command)
+                                            .noneMatch(
+                                                    a ->
+                                                            a.startsWith("-dNOSAFER")
+                                                                    || a.startsWith(
+                                                                            "-dDELAYSAFER"));
+                                });
             }
         }
 

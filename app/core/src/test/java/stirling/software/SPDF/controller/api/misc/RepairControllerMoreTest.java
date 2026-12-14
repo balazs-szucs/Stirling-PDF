@@ -125,12 +125,14 @@ class RepairControllerMoreTest {
             try (MockedStatic<ProcessExecutor> mockedFactory = mockStatic(ProcessExecutor.class)) {
                 ProcessExecutor gsExecutor = mock(ProcessExecutor.class);
                 ProcessExecutorResult okResult = resultWithRc(0);
+                java.util.List<java.util.List<String>> gsCommands = new java.util.ArrayList<>();
 
                 // gs command: ("gs", "-dSAFER", "-dNumRenderingThreads=N", "-o", <outputPath>, ...)
                 when(gsExecutor.runCommandWithOutputHandling(any()))
                         .thenAnswer(
                                 inv -> {
                                     List<String> cmd = inv.getArgument(0);
+                                    gsCommands.add(cmd);
                                     writeValidPdfTo(Path.of(cmd.get(4)));
                                     return okResult;
                                 });
@@ -147,6 +149,18 @@ class RepairControllerMoreTest {
 
                 assertEquals(HttpStatus.OK, response.getStatusCode());
                 assertTrue(readResource(response.getBody()).length > 0);
+                assertTrue(!gsCommands.isEmpty());
+                for (List<String> cmd : gsCommands) {
+                    assertTrue(
+                            cmd.contains("-dSAFER"), "Ghostscript command missing -dSAFER: " + cmd);
+                    assertTrue(
+                            cmd.stream()
+                                    .noneMatch(
+                                            a ->
+                                                    a.startsWith("-dNOSAFER")
+                                                            || a.startsWith("-dDELAYSAFER")),
+                            "unsafe Ghostscript flag in " + cmd);
+                }
 
                 // qpdf must not be consulted once Ghostscript succeeds.
                 mockedFactory.verify(

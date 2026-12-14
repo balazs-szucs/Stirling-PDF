@@ -581,11 +581,13 @@ class OCRControllerMoreTest {
                 ProcessExecutor gsExecutor = mock(ProcessExecutor.class);
                 ProcessExecutorResult gsResult = mock(ProcessExecutorResult.class);
                 when(gsResult.getRc()).thenReturn(0);
+                List<List<String>> gsCommands = new java.util.ArrayList<>();
                 // Ghostscript writes the no-images output the controller copies back.
                 when(gsExecutor.runCommandWithOutputHandling(anyList()))
                         .thenAnswer(
                                 inv -> {
                                     List<String> cmd = inv.getArgument(0);
+                                    gsCommands.add(cmd);
                                     // gs command form: gs -dSAFER -dNumRenderingThreads=N
                                     // -sDEVICE=pdfwrite -dFILTERIMAGE -o out in
                                     Path out = Path.of(cmd.get(6));
@@ -604,6 +606,18 @@ class OCRControllerMoreTest {
 
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
                 verify(gsExecutor).runCommandWithOutputHandling(anyList());
+                assertThat(gsCommands)
+                        .isNotEmpty()
+                        .allSatisfy(
+                                cmd -> {
+                                    assertThat(cmd).contains("-dSAFER");
+                                    assertThat(cmd)
+                                            .noneMatch(
+                                                    a ->
+                                                            a.startsWith("-dNOSAFER")
+                                                                    || a.startsWith(
+                                                                            "-dDELAYSAFER"));
+                                });
             }
         }
     }

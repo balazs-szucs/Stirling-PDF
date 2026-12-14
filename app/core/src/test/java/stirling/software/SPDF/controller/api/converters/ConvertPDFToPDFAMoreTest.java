@@ -334,6 +334,44 @@ class ConvertPDFToPDFAMoreTest {
             assertThat(pdfXCommand()).contains("-dAutoRotatePages=/None");
         }
 
+        @Test
+        @DisplayName("buildGhostscriptCommandX runs SAFER with wildcard directory permits")
+        void pdfXCommandUsesSaferAndWildcardPermits() throws Exception {
+            Path workingDir = Files.createDirectories(tempDir.resolve("gsx-permits"));
+            Path input = Files.write(workingDir.resolve("in.pdf"), simplePdfBytes());
+            Path output = workingDir.resolve("out.pdf");
+            Path rgb = Files.write(workingDir.resolve("rgb.icc"), new byte[] {1});
+            Path gray = Files.write(workingDir.resolve("gray.icc"), new byte[] {1});
+            Object colorProfiles = newColorProfiles(rgb, gray);
+            Object profile = resolvePdfXProfile("pdfx");
+            Method m =
+                    ConvertPDFToPDFA.class.getDeclaredMethod(
+                            "buildGhostscriptCommandX",
+                            Path.class,
+                            Path.class,
+                            colorProfiles.getClass(),
+                            Path.class,
+                            profile.getClass());
+            m.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            List<String> command =
+                    (List<String>)
+                            m.invoke(null, input, output, colorProfiles, workingDir, profile);
+
+            assertThat(command).contains("-dSAFER");
+            assertThat(command).doesNotContain("-dNOSAFER", "-dDELAYSAFER");
+            String dir = workingDir.toAbsolutePath().toString();
+            assertThat(command)
+                    .contains(
+                            "--permit-file-read=" + dir + "/*",
+                            "--permit-file-write=" + dir + "/*");
+            assertThat(command)
+                    .doesNotContain("--permit-file-read=" + dir, "--permit-file-write=" + dir);
+            assertThat(command)
+                    .filteredOn(a -> a.startsWith("--permit-file-read=") && !a.endsWith("/*"))
+                    .allMatch(a -> Files.isRegularFile(Path.of(a.substring(a.indexOf('=') + 1))));
+        }
+
         private List<String> pdfXCommand() throws Exception {
             Path workingDir = Files.createDirectories(tempDir.resolve("gsx"));
             Path input = Files.write(workingDir.resolve("in.pdf"), simplePdfBytes());
