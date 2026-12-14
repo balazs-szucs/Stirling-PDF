@@ -69,10 +69,10 @@ public class PdfUaValidationService {
             }
             try {
                 VeraGreenfieldFoundryProvider.initialise();
+                initialised = true;
             } catch (Exception e) {
                 log.error("Failed to initialise veraPDF for PDF/UA validation", e);
             }
-            initialised = true;
         }
     }
 
@@ -110,6 +110,7 @@ public class PdfUaValidationService {
      * for level A but not sufficient, so the claim is only written once veraPDF agrees.
      */
     public boolean validatesAsPdfaLevelA(byte[] pdfBytes, int part) {
+        initialise();
         PDFAFlavour flavour =
                 switch (part) {
                     case 1 -> PDFAFlavour.PDFA_1_A;

@@ -53,7 +53,7 @@ public class YamlHelper {
     private LoadSettings loadSettings =
             LoadSettings.builder()
                     .setUseMarks(true)
-                    .setMaxAliasesForCollections(Integer.MAX_VALUE)
+                    .setMaxAliasesForCollections(50) // billion-laughs guard (SnakeYAML default)
                     .setAllowRecursiveKeys(true)
                     .setParseComments(true)
                     .build();

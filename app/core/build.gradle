@@ -55,7 +55,7 @@ dependencies {
         implementation 'io.quarkiverse.pdfbox:quarkus-pdfbox:4.0.0'
     }
 
-    implementation 'org.verapdf:validation-model:1.30.2'
+    implementation 'org.verapdf:validation-model:1.30.4'
     // CVE-2025-66453: Explicit rhino 1.7.15 to override verapdf's 1.7.13
     implementation "org.mozilla:rhino:${rhinoVersion}"
 

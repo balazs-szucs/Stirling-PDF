@@ -203,10 +203,10 @@ public class VeraPDFService {
             try {
                 VeraGreenfieldFoundryProvider.initialise();
                 log.debug("VeraPDF Greenfield initialized successfully");
+                initialised = true;
             } catch (Exception e) {
                 log.error("Failed to initialize VeraPDF", e);
             }
-            initialised = true;
         }
     }
 
