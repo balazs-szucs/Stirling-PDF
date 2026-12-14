@@ -76,16 +76,28 @@ class ApiKeyManagementServiceTest {
     }
 
     @Test
-    @DisplayName("an API-key principal cannot manage keys")
+    @DisplayName("an API-key principal gets 403 from list, create and revoke")
     void apiKeyPrincipalCannotManageKeys() {
         SecurityContextHolder.getContext()
                 .setAuthentication(new ApiKeyAuthenticationToken("alice", "sk_raw", List.of()));
         try {
-            assertThatThrownBy(service::listVisibleKeys)
-                    .isInstanceOf(ResponseStatusException.class);
+            assertForbidden(() -> service.listVisibleKeys());
+            assertForbidden(() -> service.createKey(new CreateApiKeyRequest("Key")));
+            assertForbidden(() -> service.revokeKey(10L));
         } finally {
             SecurityContextHolder.getContext().setAuthentication(null);
         }
+        verify(apiKeyRepository, never()).save(any());
+    }
+
+    private static void assertForbidden(
+            org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(
+                        e ->
+                                assertThat(((ResponseStatusException) e).getStatusCode().value())
+                                        .isEqualTo(403));
     }
 
     // ---- migration safety ---------------------------------------------------
