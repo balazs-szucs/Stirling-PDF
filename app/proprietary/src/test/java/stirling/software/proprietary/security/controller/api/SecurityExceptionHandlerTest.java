@@ -18,9 +18,6 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import io.quarkus.security.ForbiddenException;
 import io.quarkus.security.UnauthorizedException;
 
@@ -34,6 +31,9 @@ import stirling.software.common.security.AuthorizationDeniedException;
 import stirling.software.common.web.ProblemDetail;
 import stirling.software.common.web.RequestContextHolder;
 import stirling.software.common.web.ServletRequestAttributes;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 class SecurityExceptionHandlerTest {
 
