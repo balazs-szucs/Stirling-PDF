@@ -144,9 +144,9 @@ describe("quota preflight", () => {
     const added = await fresh.store("new-file.pdf", 400);
 
     expect(await fresh.fileStorage.getStirlingFile(orphan.id)).toBeNull();
-    expect(
-      (await fresh.fileStorage.getStirlingFile(added.id))?.name,
-    ).toBe("new-file.pdf");
+    expect((await fresh.fileStorage.getStirlingFile(added.id))?.name).toBe(
+      "new-file.pdf",
+    );
     expect(alertMock).not.toHaveBeenCalled();
   });
 });

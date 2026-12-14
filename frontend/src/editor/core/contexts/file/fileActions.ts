@@ -27,10 +27,7 @@ import {
 import { FileLifecycleManager } from "@editor/contexts/file/lifecycle";
 import { buildQuickKeySet } from "@editor/contexts/file/fileSelectors";
 import { StirlingFile } from "@editor/types/fileContext";
-import {
-  fileStorage,
-  StorageQuotaError,
-} from "@editor/services/fileStorage";
+import { fileStorage, StorageQuotaError } from "@editor/services/fileStorage";
 import { zipFileService } from "@editor/services/zipFileService";
 import { FileAnalyzer } from "@editor/services/fileAnalyzer";
 import { trackPdfUploaded } from "@editor/services/analytics";
