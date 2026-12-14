@@ -956,3 +956,238 @@ scoped in Round 8), API-key P0-2 hash-at-rest sequence, native-image finish (par
 optional-dependency blocker recorded in Round 8), scheduler explicit `identity=` across
 ~40 sites (cosmetic churn — metrics flag above is the valuable half; identities are
 already unique class+method by construction).
+
+## Round 10: full-history audit, guard tests, native parse unblock (Dec 2026)
+
+Audit of `perf/quarkus-402-modernization` starting from `efe7f143cd` (the pushed
+origin tip at inventory time). No feature branch was merged. Each fix is its own
+commit; commits were pushed to `origin/perf/quarkus-402-modernization` after the
+final gates below.
+
+### Branch inventory
+
+Snapshot taken before any Round 10 work (tab-separated inventory kept in the bench
+scratchpad, classified against the then-current `HEAD` and `upstream/main`; symbolic
+`origin/HEAD` / `upstream/HEAD` excluded):
+
+| Scope | Total | Ancestor of HEAD | Diverged | New/descendant |
+|---|---:|---:|---:|---:|
+| Local branches | 541 | 24 | 516 | 1 (`build/docker-slim-max`) |
+| Remote refs | 1,235 | 19 | 1,206 | 10 |
+
+`upstream/main` at snapshot was `be83ff25cf`, the merge-base of `HEAD`; `HEAD` was
+48 copies ahead / 0 behind. During the audit `upstream/main` advanced by one commit
+to `bc6f10b5f0` (#9265 sign-tool redesign) and a `review/pr-7878` local/remote pair
+appeared. At final HEAD the branch is 71 ahead / 1 behind that new upstream tip; the
+one upstream commit was not merged in Round 10 (audit scope; no feature branches were
+merged). The 23 Round 10 commits are the `git log efe7f143cd..HEAD` set immediately
+before this documentation commit.
+
+### Per-round verdicts (claims checked against HEAD)
+
+- **Round 1 (multipart patches, JPDFium ephemeral saves, mailer removal, zip buffers,
+  bounded metrics): confirmed.** Both patched Quarkus parser classes and the
+  `max-chunk-size`/removed-resources config are present; new
+  `PatchedMultipartParserTest` covers own-class CodeSource, removed resources,
+  64 KB `parseBlocking`, CR-heavy 64 MB streamed splits at every boundary, and
+  CR-only header rejection. Original timing numbers are retained below (not re-run).
+- **Round 2 (tree-shaking with exclusions, security/PDF/runtime trims): confirmed.**
+  Tree-shake mode/exclusions and the lazy/in-process paths are unchanged; the packaged
+  jar builds and boots (OpenAPI generation exercises the full boot path). No new
+  benchmark regression signal measured in this round.
+- **Round 3 (jar experiments, OpenSAML 5.3, Jackson 3, temp-registry/OpenAPI/scheduler
+  work): confirmed.** Config/source spot-checks pass; sourcemap exclusions, OpenSAML
+  5.3 pin and `tools.jackson` usage remain; no new provable defect found.
+- **Round 4 (H2 2.4.240, lazy font/trust probes, SseEmitter race/retention, static
+  resolve/ETags): confirmed.** SseEmitter retains the complete-before-subscribe and
+  timeout-once guards; its tests are now sleep-free and cover virtual-thread timers.
+- **Round 5 (subprocess thread caps, admission alignment, async logging): confirmed.**
+  All seven Ghostscript call sites are guarded by snapshot tests for `-dSAFER` and
+  `-dNumRenderingThreads`; `ProcessExecutor` rejects `-dNOSAFER`/`-dDELAYSAFER`.
+- **Round 6 (audit filter removal, lazy trust/probes, routing caches): confirmed.**
+  Bound-port plumbing is guarded by a resolution matrix and the
+  `local.server.port` publication assertion in `SPDFApplicationMoreTest`.
+- **Round 7 (configuration cache): confirmed.** Strict mode (`problems=fail`) is
+  active; `stageJpdfiumNatives` store/reuse/execute-after-delete, jpdfium license jar
+  store/reuse, and `generateOpenApiDocs` store→reuse all pass; `help --warning-mode
+  all` reports zero Gradle 10 deprecations. License tasks keep the documented
+  per-invocation cache opt-out.
+- **Round 8 (API-key 403, quota governance, JobQueue, VeraPDF spool, upstream sync):
+  confirmed, one bug fixed.** API-key principals now have explicit 403 tests in both
+  `:proprietary` and `:saas`; JobQueue fairness/slot-wait tests pass; the VeraPDF
+  spool had a real leak when the spool copy threw and is fixed with a failure test;
+  the frontend format drift was the only pre-existing `format:check` failure and was
+  fixed in its own style commit.
+- **Round 9 (strict CC, scheduler metrics, 256-bit Add Password default, token
+  single-flight, bound ports, quick wins): confirmed with one correction.**
+  `ExpiringTokenCache`'s `ConcurrentHashMap.compute` implementation still held a CHM
+  bin lock during the blocking fetch; Round 10 replaces it with per-key
+  `CompletableFuture` coordination and the colliding-key test fails with a timeout
+  when reverted to `compute`. The Add Password frontend test that clicked the
+  already-selected 256-bit option was stale after the default change and is fixed.
+
+### Fixes and guard tests landed in Round 10
+
+Reliability/concurrency fixes:
+
+- `904e7a901d` VeraPDF spool temp file is deleted when the streamed copy fails;
+  `VeraPDFServiceXmpLimitTest` covers mid-copy failure and corrupt-doc residue.
+- `d26589b0bb` Thumbnail/PDF cache eviction handles timestamp ties and PDF cache
+  accounting cannot loop; new cache-accounting and `useTrackThumbnails` tests.
+- `3429d3453a` `ExpiringTokenCache` single-flight moved to per-key futures outside
+  map bin locks; stamped/failed/stale/revert checks pass (revert log:
+  colliding-key test fails with `TimeoutException`).
+- `e352df1eeb` `ClusterNodeBootstrap` serialises stop with in-flight heartbeat
+  registration; race test covers ordering and absence of race; removing the sync
+  mutation makes it red.
+- `eade0df9c0` Database import temp file cleanup in `DatabaseController`/
+  `DatabaseService` on success and failure; cleanup test passes.
+- `255c526599` `ConfigInitializer` deletes settings temp copies when config merge
+  throws; malformed-settings restart test covers residue; mutation makes it red.
+- `588808b1fc` Packaged jar no longer fails startup when `STIRLING_FLAVOR` is defined
+  as an empty env var (`ActivePersistenceUnit` now injects `Optional<String>` and
+  treats empty as unset; reproduced `SRCFG00040` failure before the fix and clean
+  boot after).
+- `bb5bb14826` Frontend format drift fixed (`fileActions.ts`,
+  `fileStorage.quota.test.ts`); `b76dfd3637` oxlint assertion removed;
+  `89363ea9b9` stale 128/256 Add Password settings click fixed.
+
+Guard-test gaps filled (each added test was watched red against a mutation or a
+reverted code path before restoring):
+
+- `db2d949a58` patched multipart parser + 64 KB blocking reads + removed-resources
+  config (`MultipartParser` buffer 64K→1K mutation red).
+- `c54c04486c` fair FIFO JobQueue permits and bounded slot waits on queued/async/sync
+  paths (fairness mutation red).
+- `4c4290451a` `ApiTokenCache` single-flight/401 retry and `ExpiringTokenCache`
+  single-flight/expired/stale-entry IOException (revert mutations red).
+- `e344a41db2` bound-port matrix and `SPDFApplication` `local.server.port` publish
+  (fallback-removal mutation red).
+- `6ca9ea6fbd` Ghostscript `-dSAFER`/thread-cap snapshot across all seven call sites
+  plus NOSAFER/DELAYSAFER rejection (removing PDF/X `-dSAFER` red).
+- `0e409a93ed` sleep-free SseEmitter complete-before-subscribe, complete-once timeout
+  and virtual-thread timer (dropping `!done` mutation red).
+- `c469603d18` scheduler metrics config and unique `@Scheduled` identities in
+  `:stirling-pdf` with `:saas` architecture test; ArchUnit test dependency added only
+  to `:stirling-pdf` tests.
+- `1b57ae38c6` API-key principals get 403 on legacy reveal/rotate and management
+  service in both flavors (`PrincipalPolicy` mutation red).
+- `7f01b0a9f5` IndexedDB quota estimate fallback, reclamation never evicts live
+  leaves, single retry/alert, storage-stat origin math; Add Password 256 default
+  end-to-end and 128 opt-in; suggested automation secure key length (accounting
+  mutation red).
+- `c4da249942` Add Password default 256 and explicit 128-bit opt-in through
+  `PasswordController`, read back via PDFBox encryption length.
+- `ac5f90fdeb` remaining test imports migrated from `com.fasterxml.jackson` to
+  `tools.jackson` (all test databind/core imports now Jackson 3; annotation package
+  stays `com.fasterxml.jackson.annotation`).
+- `b3e135d587` Optional native classpath presence tests for simple-java-mail S/MIME,
+  zstd-jni, saml-client XML parser, veraPDF WCAG and javax.el classes
+  (`OptionalDependencyPresenceTest` and `SamlClientCompatibilityTest`).
+
+### Reliability, modern-Java and security audit outcome
+
+- Reviewed and left unchanged deliberately: `ValkeyDistributedLock` synchronises
+  `release`/`renew` per handle only (serialises one handle's state transitions; no
+  global/static lock across handles), `ValkeyTemplate.shared()` holds its monitor
+  only while opening the first connection and does not cache failed opens,
+  `ExternalApiCaller` retries 401 exactly once (existing tests), the remaining
+  8 KB copy loops are bounded streaming copies, `AdminSettingsController.argsFile` is
+  intentionally consumed/deleted by `RestartHelper`, and `fileStorage.createBlobUrl`
+  has no in-repo callers (caller owns the returned object URL).
+- **Tier-2 streaming re-scope (deferred, not partially implemented):** the three
+  buffers (`OfficeToPdfService.convertHtml` output, `AttachmentService` ZIP `BAOS`,
+  `PdfSigningServiceImpl` input/output) sit behind controller `byte[]`/`Resource`
+  boundaries. Threading temp-file/`Resource` returns touches three convert
+  controllers, the cert-sign session flow and the frontend download/blob lifecycle;
+  a partial slice would add temp-file lifecycle risk and API churn without removing
+  the heap copy for existing callers. Do as one deliberate API pass with abort/cleanup
+  tests; API-key P0-2 (hash-at-rest + reveal retirement), webhook outbox/retry, and
+  native desktop task wiring remain deferred as scoped in Rounds 8–9.
+- **Modern Java/config:** 73 `@ConfigProperty` sites remain (mostly compatibility
+  config holders); Spring-named config keys are intentional compatibility aliases;
+  no JDK preview features or `--enable-preview` flags are used; `Arc.container()` is
+  used at ~20 sites (test harness/lifecycle/static bridge seams); BouncyCastle stays
+  tree-shake-excluded; 52 `@Scheduled` sites are covered by the unique class+method
+  identity guard; explicit `identity=` churn remains cosmetic follow-up.
+- **Security:** API-key P0-1 403 guards are covered in both flavors; `SecretMasker`
+  sensitive-key patterns cover camelCase/snake_case tokens, keys and passwords and
+  audit DTO streaming; `CustomAuditEventRepositoryTest` proves the SIEM stream gets
+  masked data and hashed JWT principals. The legacy plaintext `users.apiKey` surface
+  (`UserController` reveal/rotate, `UserService.generateApiKey`/`getApiKeyForUser`,
+  `UserRepository.findByApiKey`) is unchanged and still requires the P0-2 API/frontend
+  pass; no new provable fail-open path found in the reviewed targets.
+
+### Native image status (builds 56–61)
+
+All parse-stage blockers recorded in builds 44–55 are cleared; the build now passes
+analysis and fails in Mandrel 25.0.5.1's universe builder:
+
+| Build | Outcome | Action / evidence |
+|---|---|---|
+| 56 | Parse failed: `ZstdBinding.compressBound` `linkToNative` unexpected input | zstd-jni 1.5.7-29 (MR-22 FFM binding) → pin 1.5.7-4, the JNI version commons-compress 1.28.0 expects |
+| 57 | Analysis reached Random-in-image-heap (`MiscUtil.randomCid10`) | run-time-init `org.simplejavamail.internal.util.MiscUtil` |
+| 58 | Parse failed: unresolved `software.amazon.awssdk.crt.checksums.CRC64NVME` | add `software.amazon.awssdk.crt:aws-crt:0.48.5` runtimeOnly (23.5 MB, Apache 2.0) |
+| 59 | Analysis completed: 80,363 types / 118,591 fields / 391,736 methods; 20,895 reflection types; 315 JNI types | Graal `UniverseBuilder` NPE (`DynamicHub.getHostedJavaClass` - `hub` null) with `software.amazon.awssdk.crt` runtime-init |
+| 60 | Same `UniverseBuilder` NPE | removing the crt runtime-init token does not change it |
+| 61 | Current HEAD after license/flavor fixes: same analysis-complete then `UniverseBuilder` NPE (1m40s, load ~14) | parse fixes validated; link still blocked by Mandrel/Graal universe-builder bug |
+
+The parse fixes also exclude the duplicate `commons-logging` 1.4.0 jar (Quarkus's
+`commons-logging-jboss-logging` `LogFactory` is the replacement), add
+`org.simplejavamail:smime-module`, `org.verapdf:wcag-validation` (with its leaked
+JaCoCo plugin excluded), `net.shibboleth.utilities:java-support`, and replace
+CDDL+GPL `javax.el-api` with Apache-2.0 Tomcat 9 `tomcat-embed-el`. `checkLicense`
+is green. No native binary linked yet; next step is isolating the universe-builder NPE
+(aws-crt JNI feature vs Graal bug) and then desktop-task wiring + linux-arm64 container
+smoke with H2 URL persistence.
+
+### Verification gates (final HEAD)
+
+- `./gradlew spotlessCheck test --rerun-tasks --no-build-cache` (task
+  `backend:check` equivalent): **BUILD SUCCESSFUL**, 66 tasks executed, 1m36s,
+  configuration cache stored, host load ~21.6; all module coverage targets pass;
+  skipped-by-design integration tests: `SftpNetworkSourceIntegrationTest#refusesAChangedHostKey`
+  and `PdfUaSampleDumpTest`.
+- `task frontend:check`: **success** — typecheck, lint (0 warnings), format:check
+  (5,459 files), vitest 1,053 files / 10,685 tests, test run 59.3s, host load 25.6.
+- `./gradlew checkLicense generateLicenseReport --no-parallel --no-configuration-cache`:
+  **BUILD SUCCESSFUL** after the `tomcat-embed-el` swap.
+- `./gradlew help --warning-mode all --no-configuration-cache`: zero Gradle 10
+  deprecation warnings.
+- Strict configuration cache: `stageJpdfiumNatives` store → delete
+  `app/common/build/jpdfium-natives` → reuse executed and re-staged 22 libs with
+  checksums matching the jar manifest; `jpdfiumLicensesJar-linux-arm64`
+  store/reuse-with-delete executed and recreated the 189,339 B jar;
+  `generateOpenApiDocs` store→reuse wrote 3,764,163 B `SwaggerDoc.json`.
+- Packaged jar: `app/core/build/libs/stirling-pdf-3.6.1.jar` is **225,527,590
+  bytes** (215.1 MiB; baseline 234,180,444 B in the round-1 table; includes the
+  23.5 MB `aws-crt` runtime jar). Boot smoke logs `Stirling-PDF running on port:` in
+  3.435s plain and 3.224s with `STIRLING_FLAVOR=` empty. Pre-existing boot warnings
+  remain: ignored `quarkus.smallrye-openapi."management".path` property
+  (`application.properties:61`), Hibernate unsupported `hibernate.cache.use_query_cache`
+  / `hibernate.generate_statistics` properties, `@Valid` container deprecation
+  warnings, and the X-Forwarded proxy warning; no startup error.
+- `comment-lint:branch BASE=upstream/main`: clean (2,144 files in scope);
+  codespell on all changed files with the project ignore list: clean.
+- Native build 61: failed at the Graal universe-builder NPE above (not part of the
+  backend gate; no native binary produced).
+
+### Benchmarks (method and status)
+
+The canonical timing table from Round 1 is retained; **Round 10 did not re-run
+timing benchmarks** because the original harness is not retained in the repo and
+host load was 20–36 during the gates. Method for the table: macOS 18 cores, login
+off (`security.enableLogin=false`), `-Xmx2g`, random-noise image PDFs 267 KB / 4.9 MB
+/ 47 MB, server CPU from `ps` time deltas including warmup requests, alternating
+ABBA runs; treat absolute wall time as noisy.
+
+| Variant (Round 1 method) | reject 47 MB (400) | rotate 4.7 MB @8c | rotate 4.7 MB @32c | rotate 267 KB @32c |
+|---|---:|---:|---:|---:|
+| 4.0.1 + CR-jump parser | 837 ms | 166 ms | 320 ms | 23 ms |
+| 4.0.2 + CR-jump parser | 773 ms | 140 ms | 286 ms | 30 ms |
+| 4.0.2 + both upload patches | **115 ms** | **62 ms** | **74 ms** | **6.5 ms** |
+| 4.0.2 + upload-handler patch only (no max-chunk) | 335 ms | 94 ms | 186 ms | 20 ms |
+
+Round 10 artifact measurements: jar 225,527,590 B (vs 234,180,444 B baseline),
+cold boot 3.435 s / 3.224 s in the two smoke runs, OpenAPI doc 3,764,163 B; no
+single-run wall-clock performance claim is made.
