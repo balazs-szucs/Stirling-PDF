@@ -38,28 +38,28 @@ java {
 }
 
 ext.isSecurityDisabled = { ->
-    System.getenv('DOCKER_ENABLE_SECURITY') == 'false' ||
-    System.getenv('DISABLE_ADDITIONAL_FEATURES') == 'true' ||
+    providers.environmentVariable('DOCKER_ENABLE_SECURITY').orNull == 'false' ||
+    providers.environmentVariable('DISABLE_ADDITIONAL_FEATURES').orNull == 'true' ||
     (project.hasProperty('DISABLE_ADDITIONAL_FEATURES') &&
-     System.getProperty('DISABLE_ADDITIONAL_FEATURES') == 'true')
+     providers.systemProperty('DISABLE_ADDITIONAL_FEATURES').orNull == 'true')
 }
 
 ext.getEnv = { ->
-    def sel = System.getenv('SECURITY_ENABLELOGIN')
+    def sel = providers.environmentVariable('SECURITY_ENABLELOGIN').orNull
     logger.lifecycle("SECURITY_ENABLELOGIN: ${sel}")
-    def des = System.getenv('DOCKER_ENABLE_SECURITY')
+    def des = providers.environmentVariable('DOCKER_ENABLE_SECURITY').orNull
     logger.lifecycle("DOCKER_ENABLE_SECURITY: ${des}")
-    def flavorValue = System.getenv('STIRLING_FLAVOR')
+    def flavorValue = providers.environmentVariable('STIRLING_FLAVOR').orNull
     logger.lifecycle("STIRLING_FLAVOR: ${flavorValue}")
-    def saas = System.getenv('ENABLE_SAAS')
+    def saas = providers.environmentVariable('ENABLE_SAAS').orNull
     logger.lifecycle("ENABLE_SAAS: ${saas}")
-    def daf = System.getenv('DISABLE_ADDITIONAL_FEATURES')
+    def daf = providers.environmentVariable('DISABLE_ADDITIONAL_FEATURES').orNull
     logger.lifecycle("DISABLE_ADDITIONAL_FEATURES: ${daf}")
 }
 
-ext.mavenUrl = System.getenv("MAVEN_PUBLIC_URL") ?: ""
-ext.username = System.getenv('MAVEN_USER') ?: ""
-ext.password = System.getenv('MAVEN_PASSWORD') ?: ""
+ext.mavenUrl = providers.environmentVariable("MAVEN_PUBLIC_URL").orNull ?: ""
+ext.username = providers.environmentVariable('MAVEN_USER').orNull ?: ""
+ext.password = providers.environmentVariable('MAVEN_PASSWORD').orNull ?: ""
 
 if (rootProject.ext.mavenUrl.isEmpty()) {
     println "No custom MAVEN_PUBLIC_URL set, defaulting to Maven Central"
@@ -193,7 +193,7 @@ tasks.register('writeVersion', WriteProperties) {
     destinationFile = layout.projectDirectory.file('app/common/src/main/resources/version.properties')
     println "Writing version.properties to ${destinationFile.get().asFile.path}"
     comment = "${new Date()}"
-    property 'version', project.provider { project.version.toString() }
+    property 'version', project.version.toString()
 }
 
 subprojects {
@@ -537,15 +537,18 @@ subprojects {
             dependsOn("quarkusBuild")
             doNotTrackState("Writes SwaggerDoc.json to the project root")
             def javaLauncher = javaToolchains.launcherFor { languageVersion = buildJavaLanguageVersion }
-            def openApiPort = (rootProject.findProperty('openApiPort')
-                ?: new ServerSocket(0).withCloseable { it.localPort }).toString()
+            def configuredPort = (rootProject.findProperty('openApiPort') ?: '').toString()
             def jarFile = appJar
             def outFile = rootProject.layout.projectDirectory.file("SwaggerDoc.json")
+            def buildDir = layout.buildDirectory
             doLast {
+                def openApiPort = configuredPort.isEmpty()
+                        ? new ServerSocket(0).withCloseable { it.localPort }.toString()
+                        : configuredPort
                 def cmd = [javaLauncher.get().executablePath.asFile.absolutePath] + jvmRuntimeArgs +
                         ["-Dquarkus.http.port=${openApiPort}", "-jar", jarFile.get().asFile.absolutePath]
                 def proc = new ProcessBuilder(cmd.collect { it.toString() }).redirectErrorStream(true)
-                        .redirectOutput(layout.buildDirectory.file("openapi-boot.log").get().asFile).start()
+                        .redirectOutput(buildDir.file("openapi-boot.log").get().asFile).start()
                 try {
                     def url = new URI("http://localhost:${openApiPort}/v1/api-docs").toURL()
                     def deadline = System.currentTimeMillis() + 180_000
@@ -594,13 +597,11 @@ tasks.withType(JavaCompile).configureEach {
     }
 }
 
-gradle.taskGraph.whenReady { graph ->
-    if (project.hasProperty("noSpotless")) {
-        allprojects { scopedProject ->
-            scopedProject.tasks.matching { it.name.startsWith("spotless") }.configureEach {
-                enabled = false
-            }
-        }
+// -PnoSpotless: disable spotless tasks at configuration time. (taskGraph.whenReady is
+// configuration-cache incompatible; matching is live for tasks registered later.)
+if (project.hasProperty('noSpotless')) {
+    allprojects {
+        tasks.matching { it.name.startsWith('spotless') }.configureEach { enabled = false }
     }
 }
 
@@ -658,10 +659,10 @@ sonar {
 swaggerhubUpload {
     // dependsOn = generateOpenApiDocs  // Depends on your task generating Swagger docs
     api = "Stirling-PDF"  // The name of your API on SwaggerHub
-    owner = "${System.getenv().getOrDefault('SWAGGERHUB_USER', 'Frooodle')}"  // Your SwaggerHub username (or organization name)
+    owner = "${providers.environmentVariable('SWAGGERHUB_USER').orNull ?: 'Frooodle'}"  // Your SwaggerHub username (or organization name)
     version = project.version  // The version of your API
     inputFile = file("SwaggerDoc.json")  // The path to your Swagger docs
-    token = "${System.getenv("SWAGGERHUB_API_KEY")}"  // Your SwaggerHub API key, passed as an environment variable
+    token = "${providers.environmentVariable("SWAGGERHUB_API_KEY").orNull}"  // Your SwaggerHub API key, passed as an environment variable
     oas = "3.0.0"  // The version of the OpenAPI Specification you"re using
 }
 
@@ -712,8 +713,9 @@ tasks.named("test") {
 processResources.dependsOn(writeVersion)
 
 tasks.register('printVersion') {
+    def currentVersion = project.version.toString()
     doLast {
-        println project.version
+        println currentVersion
     }
 }
 
@@ -794,7 +796,8 @@ tasks.register('copyJacocoAgent', Copy) {
     group = 'verification'
     description = 'Copies the JaCoCo runtime agent jar to build/jacoco/jacocoagent.jar.'
     // Reuse the test agent artifact so mirrors and shared caches need only one agent dependency.
-    from { configurations.jacocoAgent.collect { zipTree(it) } }
+    def jacocoAgent = configurations.jacocoAgent
+    from { jacocoAgent.collect { zipTree(it) } }
     include 'jacocoagent.jar'
     into layout.buildDirectory.dir('jacoco')
 }

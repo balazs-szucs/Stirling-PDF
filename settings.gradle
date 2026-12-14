@@ -1,12 +1,12 @@
 pluginManagement {
     repositories {
-        var gradlePluginPortalUrl = System.getenv("MAVEN_PUBLIC_URL") ?: ""
+        var gradlePluginPortalUrl = gradle.providers.environmentVariable("MAVEN_PUBLIC_URL").orNull ?: ""
         if (!gradlePluginPortalUrl.isEmpty()){
             maven {
                 url gradlePluginPortalUrl + "/gradle"
                 credentials(PasswordCredentials) {
-                    username System.getenv('MAVEN_USER') ?: ""
-                    password System.getenv('MAVEN_PASSWORD') ?: ""
+                    username gradle.providers.environmentVariable('MAVEN_USER').orNull ?: ""
+                    password gradle.providers.environmentVariable('MAVEN_PASSWORD').orNull ?: ""
                 }
                 authentication {
                     basic(BasicAuthentication)
@@ -30,18 +30,17 @@ rootProject.name = 'Stirling PDF'
 // Accepts env var, -D system property, or -P gradle property (camelCase alias too).
 
 def lookupEnvOrProperty = { String name ->
-    def value = System.getenv(name)
+    def value = gradle.providers.environmentVariable(name).orNull
     if (value == null || value.isEmpty()) {
-        value = System.getProperty(name)
+        value = gradle.providers.systemProperty(name).orNull
     }
     if (value == null || value.isEmpty()) {
-        def projectProps = settings.startParameter.projectProperties
-        value = projectProps.get(name)
+        value = gradle.providers.gradleProperty(name).orNull
         if (value == null || value.isEmpty()) {
             def camel = name.toLowerCase().split('_').inject('') { acc, part ->
                 acc.isEmpty() ? part : acc + part.capitalize()
             }
-            value = projectProps.get(camel)
+            value = gradle.providers.gradleProperty(camel).orNull
         }
     }
     return value

@@ -630,6 +630,25 @@ Verification.
   `servePrerenderedOrIndex`); boot no longer scans classpath prerendered routes or reads
   index/mobile HTML. `CleanUrlInterceptorMvcTest` updated (init before presetting caches).
 
+## Round 7: configuration cache
+
+All configuration-time environment reads converted to tracked providers
+(`gradle.providers.environmentVariable/systemProperty/gradleProperty` in
+`settings.gradle`'s flavor lookup + plugin repositories, `providers.*` in root
+`isSecurityDisabled`/`getEnv`/Maven credentials/SwaggerHub owner+token), so flavor
+selection and credentials are configuration-cache inputs instead of untracked reads.
+Also: `taskGraph.whenReady` spotless disabling replaced with config-time live matching;
+`generateOpenApiDocs` allocates its free port at execution time (was a config-time
+`ServerSocket` baked into the graph) and captures providers instead of `layout`;
+`writeVersion`/`printVersion` capture the version string; `copyJacocoAgent` captures
+the `jacocoAgent` collection instead of the project. Verified: `help`,
+`printVersion` (store + reuse) and `:common:compileJava` (incl. spotlessApply) all pass
+with `--configuration-cache` in strict (problems-as-errors) mode, and
+`STIRLING_FLAVOR=saas help` configures cleanly. Enabled in `gradle.properties` with
+`problems=warn`: clean graphs reuse the cache; graphs still blocked by plugin tasks
+(SwaggerHub/license/sonar, script-closure tasks such as `stageJpdfiumNatives`) warn
+instead of failing CI and simply don't reuse. Full enablement remains future work.
+
 ## Verification
 
 - Targeted tests pass: `MetricsFilterTest`, `MergeControllerMoreTest`,
@@ -671,6 +690,11 @@ Verification.
   including a solo rerun of `ToolUsagePostgresConcurrencyTest` whose first failure was a
   Testcontainers startup timeout at load ~170. With those reruns, every test in the
   suite passes (4,998 in `:proprietary` alone).
+- Round 7: `--configuration-cache` strict-mode passes for `help`, `printVersion`
+  (second run reuses the stored entry) and `:common:compileJava`;
+  `STIRLING_FLAVOR=saas help` configures cleanly after the env-provider conversion.
+  Gradle 10 implicit-lookup warnings verified at 0 via
+  `./gradlew help --warning-mode all`.
 - Final combined-jar quick bench (`q402final`, unshaken): all statuses
   correct, but host load was 70-102 during the run, so its CPU/req
   (reject47 ~200 ms, rotate4.7@8c ~82 ms) is ~2x the earlier
