@@ -45,7 +45,6 @@ dependencies {
     implementation "com.stirling:stirling-office-convert-optimize:$officeConvertVersion"
 
     // General PDF dependencies
-    implementation "org.apache.pdfbox:preflight:$pdfboxVersion"
     implementation "org.apache.pdfbox:xmpbox:$pdfboxVersion"
 
     // Native-image spike only (-PstirlingNativeExtensions): canonical AWT/PDFBox
