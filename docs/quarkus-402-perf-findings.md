@@ -745,7 +745,7 @@ instead of failing CI and simply don't reuse. Full enablement remains future wor
 Implemented from the fleet backlog, each batch verified with its targeted suite before
 commit:
 
-- **Ghostscript hardening** (`cb42f737f0`): pin 10.08.1; explicit `-dSAFER` at all seven
+- Ghostscript hardening (`cb42f737f0`): pin 10.08.1; explicit `-dSAFER` at all seven
   direct `gs` sites (safety previously rested on the >=9.50 default-on); dead bare-directory
   `--permit-file-read/write` grants fixed to `/*` at the PDF/X and font-embed sites (a bare
   dir matched nothing — coverage came from CLI auto-permit); `ProcessExecutor.validateCommand`
@@ -772,6 +772,15 @@ commit:
   temp file (streamed copy), each parse opens a fresh `FileInputStream`, `hasOversizedXmp`
   gains a `Path` overload, and the spool is deleted in a `finally`. Test asserts the verdict
   on a >64 MB document and zero temp-file residue.
+
+**Verification:** full `task backend:check` green after Round 8 (format:check + all
+module tests, 1m57s test phase with parallel forks actually active). The first attempt
+failed at configuration-cache store: root `:compileJava` could not resolve version-less
+`io.quarkus:*` api deps consumed from subprojects (their platform is not published to
+consumers; root is NO-SOURCE so execution never noticed). Fixed by declaring the same
+`quarkus-bom` platform on root (`dd9f2c8ef8`); `:compileJava` CC store verified twice
+before the full rerun. This also retroactively validates the round-7 CC advisory
+rollout against the `./gradlew test` graph, which had not been run since.
 
 ### Deferred backlog (fleet items not yet implemented)
 
