@@ -1159,14 +1159,19 @@ smoke with H2 URL persistence.
   checksums matching the jar manifest; `jpdfiumLicensesJar-linux-arm64`
   store/reuse-with-delete executed and recreated the 189,339 B jar;
   `generateOpenApiDocs` store→reuse wrote 3,764,163 B `SwaggerDoc.json`.
-- Packaged jar: `app/core/build/libs/stirling-pdf-3.6.1.jar` is **225,527,590
+- Packaged jar: `app/core/build/libs/stirling-pdf-3.6.1.jar` is **225,527,625
   bytes** (215.1 MiB; baseline 234,180,444 B in the round-1 table; includes the
   23.5 MB `aws-crt` runtime jar). Boot smoke logs `Stirling-PDF running on port:` in
-  3.435s plain and 3.224s with `STIRLING_FLAVOR=` empty. Pre-existing boot warnings
-  remain: ignored `quarkus.smallrye-openapi."management".path` property
-  (`application.properties:61`), Hibernate unsupported `hibernate.cache.use_query_cache`
-  / `hibernate.generate_statistics` properties, `@Valid` container deprecation
-  warnings, and the X-Forwarded proxy warning; no startup error.
+  3.435s plain and 3.224s with `STIRLING_FLAVOR=` empty. Follow-up warning cleanup:
+  the reserved `management` document name was renamed to `management-api` with the
+  public `/v1/api-docs/management` JSON URL preserved through an
+  `OpenApiJsonDefault` alias (guarded by `OpenApiJsonDefaultTest`; all four JSON
+  groups and YAML fall-through verified), and the no-op Hibernate overrides were
+  removed from `application-security.properties` (Quarkus defaults keep entity L2
+  caching on and statistics off). Remaining boot warnings are only the pre-existing
+  `@Valid` container deprecation warnings and the X-Forwarded proxy warning; no
+  startup error, no unrecognized config property or unsupported Hibernate property
+  warning.
 - `comment-lint:branch BASE=upstream/main`: clean (2,144 files in scope);
   codespell on all changed files with the project ignore list: clean.
 - Native build 61: failed at the Graal universe-builder NPE above (not part of the
