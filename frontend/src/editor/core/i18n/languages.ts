@@ -47,7 +47,7 @@ export const supportedLanguages: Record<string, string> = {
   "tr-TR": "Türkçe",
   "uk-UA": "Українська",
   "vi-VN": "Tiếng Việt",
-  "zh-BO": "བོད་ཡིག",
+  "bo-CN": "བོད་ཡིག",
   "zh-CN": "简体中文",
   "zh-TW": "繁體中文",
 };
@@ -77,11 +77,12 @@ export function normalizeLanguageCode(languageCode: string): string {
   const hyphenated = languageCode.replace(/_/g, "-");
   const [base, ...rest] = hyphenated.split("-");
 
-  if (rest.length === 0) {
-    return base.toLowerCase();
-  }
-
-  return [base.toLowerCase(), ...rest.map(normalizeSubtag)].join("-");
+  const normalized =
+    rest.length === 0
+      ? base.toLowerCase()
+      : [base.toLowerCase(), ...rest.map(normalizeSubtag)].join("-");
+  // Legacy stored/configured tag used a Chinese region instead of the Tibetan macrolanguage.
+  return normalized === "zh-BO" ? "bo-CN" : normalized;
 }
 
 // BCP 47 casing: title-case script (4 letters), so legacy "sr_LATN_RS" matches "sr-Latn-RS".

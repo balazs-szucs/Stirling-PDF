@@ -31,6 +31,12 @@ describe("locale folders", () => {
       expect(localeFolders).toContain(code);
     },
   );
+
+  it("every locale folder is reachable through supportedLanguages", () => {
+    expect(
+      localeFolders.filter((folder) => !(folder in supportedLanguages)),
+    ).toEqual([]);
+  });
 });
 
 describe("normalizeLanguageCode", () => {
@@ -54,5 +60,10 @@ describe("normalizeLanguageCode", () => {
     expect(normalizeLanguageCode("EN")).toBe("en");
     expect(normalizeLanguageCode("en_gb")).toBe("en-GB");
     expect(normalizeLanguageCode("zh-tw")).toBe("zh-TW");
+  });
+
+  it("maps the legacy Tibetan tag to the canonical bo-CN locale", () => {
+    expect(normalizeLanguageCode("zh-BO")).toBe("bo-CN");
+    expect(supportedLanguages["bo-CN"]).toBe("བོད་ཡིག");
   });
 });

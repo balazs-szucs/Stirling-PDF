@@ -87,7 +87,7 @@ const languageDefinitions: LanguageDefinition[] = [
   {
     ocrCode: "bod",
     displayName: "Tibetan",
-    browserCodes: ["bo", "zh-BO"],
+    browserCodes: ["bo", "bo-CN", "zh-BO"],
   },
 
   // Japanese
