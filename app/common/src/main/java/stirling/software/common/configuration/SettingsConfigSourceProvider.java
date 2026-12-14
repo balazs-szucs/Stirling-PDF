@@ -57,6 +57,9 @@ public class SettingsConfigSourceProvider implements ConfigSourceFactory {
                 flatten("", root, properties);
             } catch (IOException | RuntimeException e) {
                 log.error("Could not read settings file {}", file, e);
+                // Fail closed: silently dropping every setting can disable login or security
+                // checks.
+                throw new IllegalStateException("Could not read settings file " + file, e);
             }
         }
         return new MapConfigSource("settings:" + file, ordinal, properties);

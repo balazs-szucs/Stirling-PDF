@@ -61,6 +61,24 @@ class ApplicationPropertiesDynamicYamlPropertySourceTest {
         }
     }
 
+    @Test
+    void malformed_settings_file_fails_instead_of_dropping_all_settings() throws Exception {
+        Path tmp = Files.createTempFile("spdf-bad-settings-", ".yml");
+        Files.writeString(tmp, "ui:\n  appName: [unterminated\n");
+        try (MockedStatic<InstallationPathConfig> mocked =
+                Mockito.mockStatic(InstallationPathConfig.class)) {
+            mocked.when(InstallationPathConfig::getSettingsPath).thenReturn(tmp.toString());
+            mocked.when(InstallationPathConfig::getCustomSettingsPath)
+                    .thenReturn(tmp.resolveSibling("missing-custom.yml").toString());
+
+            assertThrows(
+                    IllegalStateException.class,
+                    ApplicationPropertiesDynamicYamlPropertySourceTest::settingsSources);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
     private static List<ConfigSource> settingsSources() {
         List<ConfigSource> sources = new ArrayList<>();
         new SettingsConfigSourceProvider().getConfigSources(null).forEach(sources::add);
