@@ -91,6 +91,50 @@ class VeraPDFServiceXmpLimitTest {
         assertThat(countSpools(tmp)).isEqualTo(spoolsBefore);
     }
 
+    @Test
+    void spoolIsDeletedWhenTheInputFailsMidCopy() throws Exception {
+        Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        long spoolsBefore = countSpools(tmp);
+
+        byte[] prefix = new byte[VeraPDFService.SPOOL_THRESHOLD_BYTES + 1];
+        java.io.InputStream failingTail =
+                new java.io.InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw new IOException("stream failed mid-spool");
+                    }
+
+                    @Override
+                    public int read(byte[] b, int off, int len) throws IOException {
+                        throw new IOException("stream failed mid-spool");
+                    }
+                };
+        java.io.InputStream input =
+                new java.io.SequenceInputStream(new ByteArrayInputStream(prefix), failingTail);
+
+        assertThat(
+                        org.junit.jupiter.api.Assertions.assertThrows(
+                                IOException.class, () -> new VeraPDFService().validatePDF(input)))
+                .hasMessageContaining("stream failed mid-spool");
+        assertThat(countSpools(tmp)).isEqualTo(spoolsBefore);
+    }
+
+    @Test
+    void spoolIsDeletedWhenValidationFailsOnCorruptDocument() throws Exception {
+        Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        long spoolsBefore = countSpools(tmp);
+
+        byte[] corrupt = new byte[VeraPDFService.SPOOL_THRESHOLD_BYTES + 1024];
+        java.util.Arrays.fill(corrupt, (byte) 'x');
+
+        try {
+            new VeraPDFService().validatePDF(new ByteArrayInputStream(corrupt));
+        } catch (Exception expected) {
+            // A corrupt >64MB input may either produce an error result or throw.
+        }
+        assertThat(countSpools(tmp)).isEqualTo(spoolsBefore);
+    }
+
     private static long countSpools(Path tmp) throws IOException {
         try (var entries = Files.list(tmp)) {
             return entries.filter(p -> p.getFileName().toString().startsWith("stirling-verapdf-"))

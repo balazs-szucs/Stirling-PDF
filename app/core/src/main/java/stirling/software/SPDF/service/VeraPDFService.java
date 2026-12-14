@@ -231,11 +231,7 @@ public class VeraPDFService {
         byte[] pdfBytes = pdfStream.readNBytes(SPOOL_THRESHOLD_BYTES + 1);
         Path spoolFile = null;
         if (pdfBytes.length > SPOOL_THRESHOLD_BYTES) {
-            spoolFile = Files.createTempFile("stirling-verapdf-", ".pdf");
-            try (OutputStream out = Files.newOutputStream(spoolFile)) {
-                out.write(pdfBytes);
-                pdfStream.transferTo(out);
-            }
+            spoolFile = spoolToTempFile(pdfBytes, pdfStream);
             pdfBytes = null;
         }
         final byte[] inMemoryBytes = pdfBytes;
@@ -408,6 +404,24 @@ public class VeraPDFService {
                             e.getMessage());
                 }
             }
+        }
+    }
+
+    private static Path spoolToTempFile(byte[] head, InputStream tail) throws IOException {
+        Path spool = Files.createTempFile("stirling-verapdf-", ".pdf");
+        try {
+            try (OutputStream out = Files.newOutputStream(spool)) {
+                out.write(head);
+                tail.transferTo(out);
+            }
+            return spool;
+        } catch (IOException | RuntimeException e) {
+            try {
+                Files.deleteIfExists(spool);
+            } catch (IOException cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw e;
         }
     }
 
