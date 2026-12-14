@@ -103,6 +103,68 @@ class ExpiringTokenCacheTest {
     }
 
     @Test
+    @DisplayName("a slow fetch for one key does not block a colliding key in the same map bin")
+    void slowFetchDoesNotBlockDifferentKey() throws Exception {
+        ExpiringTokenCache cache = new ExpiringTokenCache(Duration.ofMinutes(5));
+        String[] keys = collidingKeys();
+        String firstKey = keys[0];
+        String secondKey = keys[1];
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        Thread first =
+                Thread.ofVirtual()
+                        .start(
+                                () -> {
+                                    try {
+                                        cache.get(
+                                                firstKey,
+                                                () -> {
+                                                    firstEntered.countDown();
+                                                    try {
+                                                        releaseFirst.await(10, TimeUnit.SECONDS);
+                                                    } catch (InterruptedException e) {
+                                                        Thread.currentThread().interrupt();
+                                                        throw new IOException("interrupted", e);
+                                                    }
+                                                    return new ExpiringTokenCache.Token(
+                                                            "first", 3600);
+                                                });
+                                    } catch (IOException ignored) {
+                                        // test asserts via second-key result
+                                    }
+                                });
+        assertThat(firstEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var second =
+                    executor.submit(
+                            () ->
+                                    cache.get(
+                                            secondKey,
+                                            () -> new ExpiringTokenCache.Token("second", 3600)));
+            assertThat(second.get(2, TimeUnit.SECONDS)).isEqualTo("second");
+        } finally {
+            releaseFirst.countDown();
+            first.join(5000);
+        }
+        assertThat(cache.peek(firstKey)).isEqualTo("first");
+    }
+
+    private static String[] collidingKeys() {
+        java.util.Map<Integer, String> seen = new java.util.HashMap<>();
+        for (int i = 0; i < 10_000; i++) {
+            String key = "collision-key-" + i;
+            int h = key.hashCode();
+            int bucket = (h ^ (h >>> 16)) & 15;
+            String prior = seen.putIfAbsent(bucket, key);
+            if (prior != null) {
+                return new String[] {prior, key};
+            }
+        }
+        throw new AssertionError("no colliding keys found");
+    }
+
+    @Test
     @DisplayName("a valid cached token does not invoke the fetch function")
     void validEntrySkipsFetch() throws Exception {
         ExpiringTokenCache cache = new ExpiringTokenCache(Duration.ofMinutes(1));

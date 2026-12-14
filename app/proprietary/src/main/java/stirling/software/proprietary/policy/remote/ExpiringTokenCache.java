@@ -1,11 +1,12 @@
 package stirling.software.proprietary.policy.remote;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Predicate;
 
 public final class ExpiringTokenCache {
@@ -21,32 +22,53 @@ public final class ExpiringTokenCache {
 
     private final Duration margin;
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<Entry>> inFlight = new ConcurrentHashMap<>();
 
     public ExpiringTokenCache(Duration margin) {
         this.margin = margin;
     }
 
     public String get(String key, Fetch fetch) throws IOException {
-        // compute() is atomic per key, so concurrent misses share one fetch instead of
-        // stampeding the token endpoint; a throwing fetch leaves the map untouched.
+        Entry existing = entries.get(key);
+        if (existing != null && Instant.now().isBefore(existing.refreshAfter())) {
+            return existing.value();
+        }
+
+        // Publish a per-key future before fetching so concurrent misses share one network call
+        // without holding a map bin lock during the fetch (different keys stay independent).
+        CompletableFuture<Entry> mine = new CompletableFuture<>();
+        CompletableFuture<Entry> running = inFlight.putIfAbsent(key, mine);
+        if (running != null) {
+            return await(running);
+        }
         try {
-            Entry entry =
-                    entries.compute(
-                            key,
-                            (k, existing) -> {
-                                if (existing != null
-                                        && Instant.now().isBefore(existing.refreshAfter())) {
-                                    return existing;
-                                }
-                                try {
-                                    return newEntry(fetch.fetch());
-                                } catch (IOException e) {
-                                    throw new UncheckedIOException(e);
-                                }
-                            });
-            return entry.value();
-        } catch (UncheckedIOException e) {
-            throw e.getCause();
+            Entry fresh = newEntry(fetch.fetch());
+            entries.put(key, fresh);
+            mine.complete(fresh);
+            return fresh.value();
+        } catch (IOException | RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlight.remove(key, mine);
+        }
+    }
+
+    private static String await(CompletableFuture<Entry> future) throws IOException {
+        try {
+            return future.get().value();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted waiting for token refresh", e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) {
+                throw io;
+            }
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IOException("Token refresh failed", cause);
         }
     }
 
