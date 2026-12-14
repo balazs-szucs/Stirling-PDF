@@ -784,7 +784,17 @@ Tier 2 — needs an API-shape change, do as one deliberate pass each:
 - Thumbnail worker pool + `Blob` returns in `thumbnailGenerationService`.
 - Webhook outbound outbox/retry + inbound timestamp/dedup.
 - API-key P0-2: legacy plaintext keys to hash-at-rest, and remove `InternalApiClient`
-  impersonation.
+  impersonation. Scoping (Dec 2026): portal keys are already hashed (`api_keys.keyHash`);
+  the plaintext surface is the legacy `users.apiKey` column — generated raw in
+  `UserService.generateApiKey`, revealed by `getApiKeyForUser`/`UserController.getApiKey`,
+  validated by `findByApiKey` in three places, plus user-chosen custom keys stored raw.
+  `migrateLegacyKey` already shadows the legacy key into a hashed row on portal listing but
+  deliberately leaves the plaintext. The clean sequence is: null the column right after a
+  successful shadow insert (auth continues via the hash row), make rotation mint `api_keys`
+  rows shown once instead of refilling the legacy column, and retire the reveal endpoints
+  (frontend settings must stop expecting reveal-on-demand). Needs the frontend settings
+  change in the same pass — do not null the column without it, or reveal silently rotates
+  to a fresh plaintext key via `getApiKeyForUser`'s generate-on-null path.
 
 Tier 3 — decisions recorded by the fleet, not scheduled:
 
