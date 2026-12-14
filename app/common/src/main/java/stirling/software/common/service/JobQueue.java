@@ -161,7 +161,9 @@ public class JobQueue {
     public void start() {
         log.debug("Starting JobQueue lifecycle");
         if (!running) {
-            concurrencyLimit = new Semaphore(configuredPermits());
+            // Fair: slots are granted in arrival order, so a steady stream of
+            // new jobs cannot starve one already waiting.
+            concurrencyLimit = new Semaphore(configuredPermits(), true);
             initializeSchedulers();
             running = true;
         }
@@ -179,8 +181,8 @@ public class JobQueue {
 
     /**
      * The shared concurrency permits for queued job work (one per core by default), or {@code null}
-     * before {@link #start()}. Direct async jobs in {@code JobExecutorService} acquire from the
-     * same semaphore so total concurrent PDF work stays bounded on both paths.
+     * before {@link #start()}. Direct async and synchronous jobs in {@code JobExecutorService}
+     * acquire from the same semaphore so total concurrent PDF work stays bounded on every path.
      */
     public java.util.concurrent.Semaphore jobPermits() {
         return concurrencyLimit;
@@ -194,6 +196,11 @@ public class JobQueue {
         return maxConcurrentJobs > 0
                 ? maxConcurrentJobs
                 : Math.max(1, Runtime.getRuntime().availableProcessors());
+    }
+
+    /** How long a job may wait for an execution slot before failing, in milliseconds. */
+    public long maxWaitTimeMs() {
+        return maxWaitTimeMs;
     }
 
     /**
@@ -403,8 +410,19 @@ public class JobQueue {
                     boolean acquired = false;
                     try {
                         if (limit != null) {
-                            limit.acquire();
-                            acquired = true;
+                            // Bounded: a saturated server fails the job loudly instead of
+                            // parking dispatched threads on the semaphore indefinitely.
+                            acquired = limit.tryAcquire(maxWaitTimeMs, TimeUnit.MILLISECONDS);
+                            if (!acquired) {
+                                log.error(
+                                        "Queued job {} timed out after {} ms waiting for an execution slot",
+                                        job.jobId,
+                                        maxWaitTimeMs);
+                                job.future.completeExceptionally(
+                                        new TimeoutException(
+                                                "Timed out waiting for an execution slot"));
+                                return;
+                            }
                         }
                         log.debug(
                                 "Executing queued job {} (queued at {})", job.jobId, job.queuedAt);

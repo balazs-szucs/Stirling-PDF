@@ -40,6 +40,18 @@ class JobQueueTest {
     }
 
     @Test
+    void shouldCreateFairPermitSemaphoreOnStart() {
+        jobQueue.start();
+        try {
+            // Fair grants: a waiting job cannot be overtaken by later arrivals.
+            assertNotNull(jobQueue.jobPermits());
+            assertTrue(jobQueue.jobPermits().isFair());
+        } finally {
+            jobQueue.stop();
+        }
+    }
+
+    @Test
     void shouldQueueJob() {
         String jobId = "test-job-1";
         int resourceWeight = 50;

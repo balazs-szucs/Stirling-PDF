@@ -1,6 +1,7 @@
 package stirling.software.common.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -21,7 +22,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +95,43 @@ class JobExecutorServiceTest {
 
         // Verify request attribute was set with jobId
         verify(request).setAttribute(eq("jobId"), anyString());
+    }
+
+    @Test
+    void shouldReturn503WhenSyncJobCannotGetSlotInTime() {
+        // Given: every permit is taken and the slot wait is short.
+        when(jobQueue.jobPermits()).thenReturn(new Semaphore(0, true));
+        when(jobQueue.maxWaitTimeMs()).thenReturn(50L);
+        AtomicBoolean ran = new AtomicBoolean(false);
+
+        // When
+        ResponseEntity<?> response =
+                jobExecutorService.runJobGeneric(
+                        false,
+                        () -> {
+                            ran.set(true);
+                            return "never";
+                        });
+
+        // Then: refused before the work ran, where the ungated sync path used to
+        // pile onto an already saturated server without bound.
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+        assertFalse(ran.get());
+    }
+
+    @Test
+    void shouldReleaseSyncSlotAfterRun() {
+        // Given
+        Semaphore permits = new Semaphore(1, true);
+        when(jobQueue.jobPermits()).thenReturn(permits);
+        when(jobQueue.maxWaitTimeMs()).thenReturn(1000L);
+
+        // When
+        ResponseEntity<?> response = jobExecutorService.runJobGeneric(false, () -> "ok");
+
+        // Then
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(1, permits.availablePermits());
     }
 
     @Test

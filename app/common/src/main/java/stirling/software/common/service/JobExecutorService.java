@@ -211,8 +211,21 @@ public class JobExecutorService {
                             boolean acquired = false;
                             try {
                                 if (permits != null) {
-                                    permits.acquire();
-                                    acquired = true;
+                                    // Bounded wait: fail the task instead of parking a
+                                    // thread on a saturated server indefinitely.
+                                    acquired =
+                                            permits.tryAcquire(
+                                                    jobQueue.maxWaitTimeMs(),
+                                                    TimeUnit.MILLISECONDS);
+                                    if (!acquired) {
+                                        log.error(
+                                                "Job {} timed out waiting for an execution slot",
+                                                capturedJobId);
+                                        taskManager.setError(
+                                                capturedJobId,
+                                                "Timed out waiting for an execution slot");
+                                        return;
+                                    }
                                 }
                                 log.debug(
                                         "Running async job {} with timeout {} ms",
@@ -247,59 +260,87 @@ public class JobExecutorService {
 
             return ResponseEntity.ok().body(new JobResponse<>(true, jobId, null));
         } else {
+            // Synchronous work takes the same permits as queued and async work, with the
+            // same bounded wait: without a gate here, a flood of sync requests is the one
+            // path that runs unbounded on a saturated server.
+            java.util.concurrent.Semaphore permits = jobQueue.jobPermits();
+            boolean acquired = false;
             try {
-                log.debug("Running sync job with timeout {} ms", timeoutToUse);
-
-                stirling.software.common.util.JobContext.setJobId(jobId);
-                Object result = executeWithTimeout(() -> work.get(), timeoutToUse);
-
-                if (result instanceof ResponseEntity) {
-                    return (ResponseEntity<?>) result;
-                }
-
-                return handleResultForSyncJob(result);
-            } catch (TimeoutException te) {
-                log.error("Synchronous job timed out after {} ms", timeoutToUse);
-                return ResponseEntity.internalServerError()
-                        .body(Map.of("error", "Job timed out after " + timeoutToUse + " ms"));
-            } catch (RuntimeException e) {
-                Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-                for (Throwable nested = e;
-                        nested != null && seen.add(nested);
-                        nested = nested.getCause()) {
-                    if (nested
-                            instanceof
-                            stirling.software.common.web.ResponseStatusException response) {
-                        throw response;
-                    }
-                    if (nested instanceof jakarta.ws.rs.WebApplicationException response) {
-                        throw response;
-                    }
-                    // Client input errors keep their 400 mapping instead of "Job failed" 500
-                    if (isClientInputError(nested)) {
-                        throw (RuntimeException) nested;
+                if (permits != null) {
+                    acquired = permits.tryAcquire(jobQueue.maxWaitTimeMs(), TimeUnit.MILLISECONDS);
+                    if (!acquired) {
+                        log.error("Synchronous job timed out waiting for an execution slot");
+                        return ResponseEntity.status(503)
+                                .body(
+                                        Map.of(
+                                                "error",
+                                                "Server busy; timed out waiting for an"
+                                                        + " execution slot"));
                     }
                 }
-                Throwable cause = e.getCause();
-                if (e instanceof IllegalArgumentException
-                        || cause
+                try {
+                    log.debug("Running sync job with timeout {} ms", timeoutToUse);
+
+                    stirling.software.common.util.JobContext.setJobId(jobId);
+                    Object result = executeWithTimeout(() -> work.get(), timeoutToUse);
+
+                    if (result instanceof ResponseEntity) {
+                        return (ResponseEntity<?>) result;
+                    }
+
+                    return handleResultForSyncJob(result);
+                } catch (TimeoutException te) {
+                    log.error("Synchronous job timed out after {} ms", timeoutToUse);
+                    return ResponseEntity.internalServerError()
+                            .body(Map.of("error", "Job timed out after " + timeoutToUse + " ms"));
+                } catch (RuntimeException e) {
+                    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+                    for (Throwable nested = e;
+                            nested != null && seen.add(nested);
+                            nested = nested.getCause()) {
+                        if (nested
                                 instanceof
-                                stirling.software.common.util.ExceptionUtils.BaseAppException
-                        || cause
-                                instanceof
-                                stirling.software.common.util.ExceptionUtils
-                                        .BaseValidationException) {
-                    throw e;
+                                stirling.software.common.web.ResponseStatusException response) {
+                            throw response;
+                        }
+                        if (nested instanceof jakarta.ws.rs.WebApplicationException response) {
+                            throw response;
+                        }
+                        // Client input errors keep their 400 mapping instead of "Job failed" 500
+                        if (isClientInputError(nested)) {
+                            throw (RuntimeException) nested;
+                        }
+                    }
+                    Throwable cause = e.getCause();
+                    if (e instanceof IllegalArgumentException
+                            || cause
+                                    instanceof
+                                    stirling.software.common.util.ExceptionUtils.BaseAppException
+                            || cause
+                                    instanceof
+                                    stirling.software.common.util.ExceptionUtils
+                                            .BaseValidationException) {
+                        throw e;
+                    }
+                    log.error("Error executing synchronous job: {}", e.getMessage(), e);
+                    return ResponseEntity.internalServerError()
+                            .body(Map.of("error", "Job failed: " + e.getMessage()));
+                } catch (Exception e) {
+                    log.error("Error executing synchronous job: {}", e.getMessage(), e);
+                    return ResponseEntity.internalServerError()
+                            .body(Map.of("error", "Job failed: " + e.getMessage()));
+                } finally {
+                    stirling.software.common.util.JobContext.clear();
                 }
-                log.error("Error executing synchronous job: {}", e.getMessage(), e);
-                return ResponseEntity.internalServerError()
-                        .body(Map.of("error", "Job failed: " + e.getMessage()));
-            } catch (Exception e) {
-                log.error("Error executing synchronous job: {}", e.getMessage(), e);
-                return ResponseEntity.internalServerError()
-                        .body(Map.of("error", "Job failed: " + e.getMessage()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.error("Synchronous job interrupted while waiting for an execution slot");
+                return ResponseEntity.status(503)
+                        .body(Map.of("error", "Interrupted while waiting for an execution slot"));
             } finally {
-                stirling.software.common.util.JobContext.clear();
+                if (acquired) {
+                    permits.release();
+                }
             }
         }
     }
