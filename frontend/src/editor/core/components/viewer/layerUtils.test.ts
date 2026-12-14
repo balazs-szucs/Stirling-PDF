@@ -12,14 +12,21 @@ beforeAll(() => {
   }
 });
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import {
   applyOCGVisibilityToPdf,
   collectLeafIds,
 } from "@editor/components/viewer/layerUtils";
 import { extractLayers } from "@editor/components/viewer/layerParser";
 import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
+
+const FIXTURES = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "tests",
+  "test-fixtures",
+);
 
 function toBlob(bytes: Uint8Array): Blob {
   return {
@@ -29,6 +36,10 @@ function toBlob(bytes: Uint8Array): Blob {
     arrayBuffer: async () =>
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
   } as unknown as Blob;
+}
+
+function fixtureBlob(name: string): Blob {
+  return toBlob(Uint8Array.from(readFileSync(join(FIXTURES, name))));
 }
 
 describe("layerUtils", () => {
@@ -130,7 +141,7 @@ describe("layerUtils", () => {
       expect(updatedLayers.every((layer) => !layer.visible)).toBe(true);
     });
 
-    it("writes a missing /ON key on the in-place rewrite path", async () => {
+    it("writes /ON when the default config has none", async () => {
       const doc = await PDFDocument.create();
       doc.addPage([400, 400]);
 
@@ -192,43 +203,14 @@ describe("layerUtils", () => {
     });
   });
 
-  describe("readPdfLayers on object-stream-compressed files", () => {
+  describe("layer extraction edge cases", () => {
     // Produced by `qpdf --object-streams=generate` from a two-layer file: the
     // catalog (with /OCProperties) lives inside a compressed object stream, so
     // a raw byte scan for /OCProperties finds nothing. Regression net for a
     // parser that reported zero layers on such files.
-    const fixtureDir = join(
-      dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "..",
-      "tests",
-      "test-fixtures",
-    );
-
-    function fixtureBlobSlice(
-      bytes: Uint8Array,
-      start: number,
-      end?: number,
-    ): Blob {
-      const copy = bytes.slice(start, end);
-      return {
-        size: copy.byteLength,
-        type: "application/pdf",
-        slice: (s: number, e?: number) => fixtureBlobSlice(copy, s, e),
-        arrayBuffer: async () => copy.buffer,
-      } as unknown as Blob;
-    }
-
-    function fixtureBlob(name: string): Blob {
-      return fixtureBlobSlice(
-        Uint8Array.from(readFileSync(join(fixtureDir, name))),
-        0,
-      );
-    }
-
     it("reports layers whose catalog is inside an object stream", async () => {
       const raw = readFileSync(
-        join(fixtureDir, "layers-object-streams.pdf"),
+        join(FIXTURES, "layers-object-streams.pdf"),
         "latin1",
       );
       expect(raw).not.toContain("/OCProperties");
@@ -344,7 +326,7 @@ describe("layerUtils", () => {
       }
     });
 
-    it("splices visibility into an encrypted file other readers still open", async () => {
+    it("rewrites visibility in an encrypted file other readers still open", async () => {
       const bytes = await fixtureBlob(
         "layers-encrypted-aes-128.pdf",
       ).arrayBuffer();

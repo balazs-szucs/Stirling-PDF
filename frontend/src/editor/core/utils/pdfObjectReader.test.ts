@@ -119,14 +119,34 @@ describe("pdfObjectReader streams and trailers", () => {
         "5",
       ]),
     );
-    const parsed = await reader.getParsed(3);
+    const value = await reader.getObject(3);
 
-    expect(parsed?.value.kind).toBe("stream");
-    if (parsed?.value.kind === "stream") {
-      expect(await reader.streamBytes(parsed.value)).toEqual(
+    expect(value?.kind).toBe("stream");
+    if (value?.kind === "stream") {
+      expect(await reader.streamBytes(value)).toEqual(
         new TextEncoder().encode("HELLO"),
       );
     }
+  });
+
+  it("keeps an object freed by a newer xref section unreachable", async () => {
+    const base = buildPdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [] /Count 0 >>",
+      "<< /Type /OCG /Name (freed) >>",
+    ]);
+    const text = new TextDecoder("latin1").decode(base);
+    const prev = Number(/startxref\s+(\d+)/.exec(text)?.[1]);
+    const update = new TextEncoder().encode(
+      `xref\n3 1\n0000000000 65535 f \ntrailer\n<< /Size 4 /Root 1 0 R /Prev ${prev} >>\nstartxref\n${base.length}\n%%EOF\n`,
+    );
+    const combined = new Uint8Array(base.length + update.length);
+    combined.set(base);
+    combined.set(update, base.length);
+
+    const reader = await PdfFileReader.open(combined);
+
+    expect(await reader.getObject(3)).toBeNull();
   });
 
   it("keeps /Info and /Encrypt in an appended trailer", () => {

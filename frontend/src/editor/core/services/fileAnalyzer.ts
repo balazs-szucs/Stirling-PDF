@@ -8,6 +8,7 @@ import {
   FPDF_ERR_PASSWORD,
 } from "@editor/services/pdfiumService";
 import { getPdfAccess } from "@editor/services/pdfAccessService";
+import { getDocumentBytes } from "@editor/services/documentBytesCache";
 import { looksEncryptedFromTrailer } from "@editor/utils/pdfEncryptionProbe";
 import { LARGE_PDF_PARSE_LIMIT } from "@editor/utils/thumbnailUtils";
 
@@ -84,8 +85,7 @@ export class FileAnalyzer {
     let docPtr: number | null = null;
     try {
       m = await getPdfiumModule();
-      const arrayBuffer = await file.arrayBuffer();
-      docPtr = await openRawDocumentSafe(arrayBuffer, "");
+      docPtr = await openRawDocumentSafe(await getDocumentBytes(file), "");
       const pageCount = await getRawPageCount(docPtr);
       return {
         pageCount,

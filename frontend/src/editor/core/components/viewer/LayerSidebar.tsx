@@ -15,6 +15,7 @@ import {
 import type { LayerInfo } from "@editor/components/viewer/layerUtils";
 import { PrivateContent } from "@editor/components/shared/PrivateContent";
 import { privateContentClassName } from "@editor/components/shared/privateContentClassName";
+import { getDocumentBytes } from "@editor/services/documentBytesCache";
 export type { LayerInfo };
 
 interface LayerSidebarProps {
@@ -25,8 +26,6 @@ interface LayerSidebarProps {
   documentCacheKey?: string;
   /** Called when the user applies layer visibility changes. Receives the modified PDF blob. */
   onApplyLayers: (modifiedBlob: Blob) => Promise<void>;
-  /** Called when layer detection completes, reporting whether the PDF has layers. */
-  onLayersDetected?: (hasLayers: boolean) => void;
   readOnly?: boolean;
 }
 
@@ -38,7 +37,6 @@ export function LayerSidebar({
   documentCacheKey,
   onApplyLayers,
   readOnly = false,
-  onLayersDetected,
 }: LayerSidebarProps) {
   const { t } = useTranslation();
   const { toggleLayerSidebar } = useViewer();
@@ -51,7 +49,7 @@ export function LayerSidebar({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const loadedKeyRef = useRef<string | null>(null);
   // The effect re-runs while a read is pending (the blob's identity changes
-  // during an open); reusing the read keeps it to one pdf.js parse per key.
+  // during an open); reusing the read keeps it to one worker parse per key.
   const pendingReadRef = useRef<{
     key: string;
     read: Promise<LayerInfo[]>;
@@ -59,8 +57,10 @@ export function LayerSidebar({
   // Track whether visibility was set by user interaction (not initial load)
   const userChangedRef = useRef(false);
 
-  // Load layers when the document changes
+  // Read layers only once the panel opens: parsing a large document on every
+  // open would spend a worker on a feature most users never touch.
   useEffect(() => {
+    if (!visible) return;
     if (!file || !documentCacheKey) {
       setStatus("idle");
       setLayers([]);
@@ -68,7 +68,6 @@ export function LayerSidebar({
       loadedKeyRef.current = null;
       pendingReadRef.current = null;
       userChangedRef.current = false;
-      onLayersDetected?.(false);
       return;
     }
 
@@ -100,7 +99,6 @@ export function LayerSidebar({
           setLayers([]);
           setVisibility({});
           loadedKeyRef.current = documentCacheKey;
-          onLayersDetected?.(false);
           return;
         }
 
@@ -121,7 +119,6 @@ export function LayerSidebar({
         setVisibility(visMap);
         setStatus("ready");
         loadedKeyRef.current = documentCacheKey;
-        onLayersDetected?.(true);
       })
       .catch((err) => {
         clearPending();
@@ -132,13 +129,12 @@ export function LayerSidebar({
             ? err.message
             : t("viewer.layers.readFailed", "Failed to read PDF layers"),
         );
-        onLayersDetected?.(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [file, documentCacheKey, onLayersDetected]);
+  }, [visible, file, documentCacheKey]);
 
   // Reset when document changes
   useEffect(() => {
@@ -166,12 +162,11 @@ export function LayerSidebar({
         };
         collectNames(layers);
 
-        const arrayBuffer = await file.arrayBuffer();
         const modifiedBytes = await applyOCGVisibilityToPdf(
-          arrayBuffer,
+          await getDocumentBytes(file),
           nameVisibility,
         );
-        const blob = new Blob([new Uint8Array(modifiedBytes)], {
+        const blob = new Blob([modifiedBytes as BlobPart], {
           type: "application/pdf",
         });
 
@@ -412,7 +407,7 @@ export function LayerSidebar({
       )}
 
       {status === "ready" && layers.length > 0 && (
-        <div className="layer-list">
+        <div className="layer-list" aria-busy={isApplying}>
           {layers.map((layer) => renderLayer({ ...layer, depth: 0 }))}
         </div>
       )}

@@ -97,7 +97,7 @@ describe("documentBytesCache", () => {
       .mockImplementation(() => Promise.resolve(bytesOf([7, 8, 9])));
 
     const first = await getDocumentBytes(file);
-    await releaseDocumentBytes(file);
+    releaseDocumentBytes(file);
     const second = await getDocumentBytes(file);
 
     expect(spy).toHaveBeenCalledTimes(2);
@@ -105,12 +105,12 @@ describe("documentBytesCache", () => {
     expect(second).not.toBe(first);
   });
 
-  it("release without a prior read touches no Blob and never rejects", async () => {
+  it("release without a prior read touches no Blob and never throws", () => {
     const file = makeFile("released.pdf", [7, 8, 9]);
     const arrayBuffer = vi.spyOn(file, "arrayBuffer");
     const slice = vi.spyOn(file, "slice");
 
-    await expect(releaseDocumentBytes(file)).resolves.toBeUndefined();
+    expect(() => releaseDocumentBytes(file)).not.toThrow();
     expect(arrayBuffer).not.toHaveBeenCalled();
     expect(slice).not.toHaveBeenCalled();
   });

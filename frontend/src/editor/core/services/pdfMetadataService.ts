@@ -1,4 +1,3 @@
-import { getFullMetadata } from "@editor/services/pdfiumService";
 import { getDocumentBytes } from "@editor/services/documentBytesCache";
 import { FileAnalyzer } from "@editor/services/fileAnalyzer";
 import {
@@ -6,6 +5,19 @@ import {
   CustomMetadataEntry,
   ExtractedPDFMetadata,
 } from "@editor/types/metadata";
+import { PdfFileReader, type PdfValue } from "@editor/utils/pdfObjectReader";
+
+const STANDARD_INFO_KEYS = new Set([
+  "Title",
+  "Author",
+  "Subject",
+  "Keywords",
+  "Creator",
+  "Producer",
+  "CreationDate",
+  "ModDate",
+  "Trapped",
+]);
 
 export interface MetadataExtractionResult {
   success: true;
@@ -56,6 +68,57 @@ function formatPDFDate(dateString: string): string {
   return `${year}/${month}/${day} ${hours}:${minutes}:${seconds}`;
 }
 
+async function readInfoMetadata(
+  arrayBuffer: ArrayBuffer,
+): Promise<ExtractedPDFMetadata> {
+  const reader = await PdfFileReader.open(new Uint8Array(arrayBuffer));
+  const info = await reader.resolveValue(
+    reader.info ? { kind: "ref", ref: reader.info } : undefined,
+  );
+  const entries: Map<string, PdfValue> =
+    info?.kind === "dict" ? info.map : new Map();
+
+  const values = new Map<string, string>();
+  const customMetadata: CustomMetadataEntry[] = [];
+  for (const [key, value] of entries) {
+    let text = await reader.text(value);
+    if (text === undefined) {
+      const resolved = await reader.resolveValue(value);
+      if (resolved?.kind === "number" || resolved?.kind === "bool") {
+        text = String(resolved.value);
+      }
+    }
+    if (!text) continue;
+    if (STANDARD_INFO_KEYS.has(key)) {
+      values.set(key, text);
+    } else {
+      customMetadata.push({
+        id: `custom${customMetadata.length + 1}`,
+        key,
+        value: text,
+      });
+    }
+  }
+
+  const trappedText = values.get("Trapped")?.toLowerCase();
+  let trapped = TrappedStatus.UNKNOWN;
+  if (trappedText === "true") trapped = TrappedStatus.TRUE;
+  else if (trappedText === "false") trapped = TrappedStatus.FALSE;
+
+  return {
+    title: values.get("Title") ?? "",
+    author: values.get("Author") ?? "",
+    subject: values.get("Subject") ?? "",
+    keywords: values.get("Keywords") ?? "",
+    creator: values.get("Creator") ?? "",
+    producer: values.get("Producer") ?? "",
+    creationDate: formatPDFDate(values.get("CreationDate") ?? ""),
+    modificationDate: formatPDFDate(values.get("ModDate") ?? ""),
+    trapped,
+    customMetadata,
+  };
+}
+
 export async function extractPDFMetadata(
   file: File,
 ): Promise<MetadataExtractionResponse> {
@@ -69,35 +132,8 @@ export async function extractPDFMetadata(
 
   try {
     const arrayBuffer = await getDocumentBytes(file);
-    const meta = await getFullMetadata(arrayBuffer);
-
-    let trapped = TrappedStatus.UNKNOWN;
-    if (meta.trapped === "True") trapped = TrappedStatus.TRUE;
-    else if (meta.trapped === "False") trapped = TrappedStatus.FALSE;
-
-    const customMetadata: CustomMetadataEntry[] = meta.customMetadata.map(
-      (entry) => ({
-        id: entry.id,
-        key: entry.key,
-        value: entry.value,
-      }),
-    );
-
-    return {
-      success: true,
-      metadata: {
-        title: meta.title,
-        author: meta.author,
-        subject: meta.subject,
-        keywords: meta.keywords,
-        creator: meta.creator,
-        producer: meta.producer,
-        creationDate: formatPDFDate(meta.creationDate),
-        modificationDate: formatPDFDate(meta.modificationDate),
-        trapped,
-        customMetadata,
-      },
-    };
+    const metadata = await readInfoMetadata(arrayBuffer);
+    return { success: true, metadata };
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error";

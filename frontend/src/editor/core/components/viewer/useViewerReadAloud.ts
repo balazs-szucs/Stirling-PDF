@@ -9,9 +9,11 @@ import { useViewer } from "@editor/contexts/ViewerContext";
 import { useStopReadAloudOnNavigation } from "@editor/components/viewer/useStopReadAloudOnNavigation";
 import {
   extractPageTextItemsForReadAloudFromDoc,
+  type ReadAloudTextItem,
+} from "@editor/services/pdfiumReadAloud";
+import {
   openRawDocumentSafe,
   closeRawDocument,
-  type ReadAloudTextItem,
 } from "@editor/services/pdfiumService";
 import { createReadAloudDocSession } from "@editor/components/viewer/readAloudDocSession";
 import { getDocumentBytes } from "@editor/services/documentBytesCache";
@@ -99,8 +101,6 @@ export function useViewerReadAloud(
   const speechRateRef = useRef(1); // Keep track of current rate without recreating dependent functions
   const speechLanguageRef = useRef(defaultLanguage || "en-US");
 
-  const cachedTextItemsRef = useRef<TextItemWithGeometry[] | null>(null);
-  const cachedPageNumberRef = useRef<number | null>(null);
   const cachedArrayBufferRef = useRef<ArrayBuffer | null>(null);
   const cachedFileRef = useRef<StirlingFile | File | null>(null);
   // One PDFium document shared by every page of the reading session, so page
@@ -222,8 +222,7 @@ export function useViewerReadAloud(
   }, []);
 
   const cleanupReadingSession = useCallback(() => {
-    cachedTextItemsRef.current = null;
-    cachedPageNumberRef.current = null;
+    textItemsRef.current = [];
     cachedArrayBufferRef.current = null;
     cachedFileRef.current = null;
     docSessionRef.current?.close();
@@ -310,18 +309,6 @@ export function useViewerReadAloud(
     [clearHighlights],
   );
 
-  // Session document handle for readPage: opens once per file, shared across
-  // page advances, closed by cleanupReadingSession. A superseded open (file
-  // changed mid-open) is closed instead of cached.
-  const ensureReadAloudDoc = useCallback(
-    async (
-      currentFile: StirlingFile | File,
-      arrayBuffer: ArrayBuffer,
-    ): Promise<number | null> =>
-      getDocSession().ensure(currentFile, arrayBuffer),
-    [getDocSession],
-  );
-
   /**
    * Parses one page's text for speaking. Null when the page has no text or
    * when `session` was superseded mid-parse, so callers check the session
@@ -348,8 +335,7 @@ export function useViewerReadAloud(
         cachedFileRef.current = currentFile;
       }
 
-      if (session !== sessionRef.current) return null;
-      const docPtr = await ensureReadAloudDoc(currentFile, arrayBuffer);
+      const docPtr = await getDocSession().ensure(currentFile, arrayBuffer);
       if (docPtr === null || session !== sessionRef.current) {
         return null;
       }
@@ -360,10 +346,7 @@ export function useViewerReadAloud(
         zoom,
       );
       if (session !== sessionRef.current) return null;
-
       textItemsRef.current = mergedItems;
-      cachedTextItemsRef.current = mergedItems;
-      cachedPageNumberRef.current = pageNumber;
 
       const spokenText = mergedItems
         .map((item) => item.str)
@@ -378,7 +361,7 @@ export function useViewerReadAloud(
       const words = spokenText.split(/\s+/).filter(Boolean);
       return { spokenText, words };
     },
-    [ensureReadAloudDoc, viewer],
+    [getDocSession, viewer],
   );
 
   const speakFromCharIndex = useCallback(
@@ -541,7 +524,7 @@ export function useViewerReadAloud(
     if (
       !isReadingAloud ||
       !currentFileRef.current ||
-      !cachedTextItemsRef.current
+      textItemsRef.current.length === 0
     ) {
       return;
     }

@@ -38,17 +38,15 @@ function deferred<T>() {
 
 const LAYERS: LayerInfo[] = [{ id: "ocg-1", name: "Ink", visible: true }];
 const onApplyLayers = vi.fn();
-const onLayersDetected = vi.fn();
 
-function sidebar(file: Blob, documentCacheKey: string) {
+function sidebar(file: Blob, documentCacheKey: string, visible = true) {
   return (
     <MantineProvider>
       <LayerSidebar
-        visible
+        visible={visible}
         file={file}
         documentCacheKey={documentCacheKey}
         onApplyLayers={onApplyLayers}
-        onLayersDetected={onLayersDetected}
       />
     </MantineProvider>
   );
@@ -59,7 +57,6 @@ const pdf = () => new Blob(["%PDF-1.7"], { type: "application/pdf" });
 describe("LayerSidebar layer read", () => {
   beforeEach(() => {
     mocks.readPdfLayers.mockReset();
-    onLayersDetected.mockReset();
   });
 
   it("reads once when the file changes identity while the read is pending", async () => {
@@ -72,7 +69,18 @@ describe("LayerSidebar layer read", () => {
 
     expect(await screen.findByText("Ink")).toBeInTheDocument();
     expect(mocks.readPdfLayers).toHaveBeenCalledTimes(1);
-    expect(onLayersDetected).toHaveBeenLastCalledWith(true);
+  });
+
+  it("defers the read until the panel opens", async () => {
+    mocks.readPdfLayers.mockResolvedValue(LAYERS);
+
+    const { rerender } = render(sidebar(pdf(), "doc-1", false));
+    expect(mocks.readPdfLayers).not.toHaveBeenCalled();
+
+    rerender(sidebar(pdf(), "doc-1", true));
+
+    expect(await screen.findByText("Ink")).toBeInTheDocument();
+    expect(mocks.readPdfLayers).toHaveBeenCalledTimes(1);
   });
 
   it("reads again when the document changes", async () => {

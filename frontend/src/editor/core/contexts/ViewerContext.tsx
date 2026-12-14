@@ -109,7 +109,6 @@ export const ViewerProvider: React.FC<ViewerProviderProps> = ({ children }) => {
   const isAttachmentSidebarVisible = contentPanel === "attachments";
   const isLayerSidebarVisible = contentPanel === "layers";
   const isCommentsSidebarVisible = contentPanel === "comments";
-  const [hasLayers, setHasLayers] = useState(false);
   const [highlightCommentRequest, setHighlightCommentRequest] = useState<{
     documentId: string;
     pageIndex: number;
@@ -502,8 +501,6 @@ export const ViewerProvider: React.FC<ViewerProviderProps> = ({ children }) => {
       toggleAttachmentSidebar,
       isLayerSidebarVisible,
       toggleLayerSidebar,
-      hasLayers,
-      setHasLayers,
       isCommentsSidebarVisible,
       setCommentsSidebarVisible,
       toggleCommentsSidebar,
@@ -593,7 +590,6 @@ export const ViewerProvider: React.FC<ViewerProviderProps> = ({ children }) => {
       toggleAttachmentSidebar,
       isLayerSidebarVisible,
       toggleLayerSidebar,
-      hasLayers,
       isCommentsSidebarVisible,
       setCommentsSidebarVisible,
       toggleCommentsSidebar,

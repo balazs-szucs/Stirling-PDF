@@ -1,4 +1,5 @@
 import path from "path";
+import type { Page } from "@playwright/test";
 import { test, expect } from "@editor/tests/helpers/stub-test-base";
 
 const FIXTURES_DIR = path.join(import.meta.dirname, "../test-fixtures");
@@ -9,6 +10,14 @@ const LAYERED_PDF = path.join(FIXTURES_DIR, "layers-object-streams.pdf");
 function isPdfWorkerOrPdfJsRequest(url: string): boolean {
   const lower = url.toLowerCase();
   return lower.includes("pdf.worker") || lower.includes("vendor-pdfjs");
+}
+
+function watchPdfRequests(page: Page): string[] {
+  const requests: string[] = [];
+  page.on("request", (req) => {
+    if (isPdfWorkerOrPdfJsRequest(req.url())) requests.push(req.url());
+  });
+  return requests;
 }
 
 test.describe("Viewer PDF.js worker elimination & performance verification", () => {
@@ -22,13 +31,7 @@ test.describe("Viewer PDF.js worker elimination & performance verification", () 
   }) => {
     test.setTimeout(60_000);
 
-    const workerRequests: string[] = [];
-    page.on("request", (req) => {
-      const url = req.url();
-      if (isPdfWorkerOrPdfJsRequest(url)) {
-        workerRequests.push(url);
-      }
-    });
+    const workerRequests = watchPdfRequests(page);
 
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
@@ -47,13 +50,7 @@ test.describe("Viewer PDF.js worker elimination & performance verification", () 
   }) => {
     test.setTimeout(60_000);
 
-    const workerRequests: string[] = [];
-    page.on("request", (req) => {
-      const url = req.url();
-      if (isPdfWorkerOrPdfJsRequest(url)) {
-        workerRequests.push(url);
-      }
-    });
+    const workerRequests = watchPdfRequests(page);
 
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
@@ -81,13 +78,7 @@ test.describe("Viewer PDF.js worker elimination & performance verification", () 
   }) => {
     test.setTimeout(60_000);
 
-    const workerRequests: string[] = [];
-    page.on("request", (req) => {
-      const url = req.url();
-      if (isPdfWorkerOrPdfJsRequest(url)) {
-        workerRequests.push(url);
-      }
-    });
+    const workerRequests = watchPdfRequests(page);
 
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");

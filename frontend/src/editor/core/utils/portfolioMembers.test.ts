@@ -8,7 +8,6 @@ import {
   readPortfolioMemberBytes,
   readPortfolioMembers,
 } from "@editor/utils/portfolioMembers";
-import { getDocumentBytes } from "@editor/services/documentBytesCache";
 
 const EMPTY_PASSWORD_PORTFOLIO = path.join(
   import.meta.dirname,
@@ -30,16 +29,9 @@ const buildPdf = async (options: {
     doc.catalog.set(PDFName.of("Collection"), doc.context.obj({}));
   }
   const bytes = await doc.save();
-  const file = new File([bytes as BlobPart], "portfolio.pdf", {
+  return new File([bytes as BlobPart], "portfolio.pdf", {
     type: "application/pdf",
   });
-  // setupTests stubs Blob.arrayBuffer with fixed bytes, which no parser can read.
-  Object.defineProperty(file, "arrayBuffer", {
-    configurable: true,
-    writable: true,
-    value: async () => bytes.buffer.slice(0),
-  });
-  return file;
 };
 
 describe("readPortfolioMembers", () => {
@@ -61,11 +53,6 @@ describe("readPortfolioMembers", () => {
     const bytes = new Uint8Array(await readFile(EMPTY_PASSWORD_PORTFOLIO));
     const file = new File([bytes], "portfolio.pdf", {
       type: "application/pdf",
-    });
-    Object.defineProperty(file, "arrayBuffer", {
-      configurable: true,
-      writable: true,
-      value: async () => bytes.buffer.slice(0),
     });
 
     const members = await readPortfolioMembers(file);
@@ -107,43 +94,5 @@ describe("readPortfolioMembers", () => {
 
     expect(new TextDecoder().decode(bytes ?? new Uint8Array())).toBe("hello");
     expect(arrayBuffer).not.toHaveBeenCalled();
-  });
-});
-
-describe("getDocumentBytes", () => {
-  it("returns the same buffer for the same Blob without re-reading", async () => {
-    const doc = await PDFDocument.create();
-    doc.addPage();
-    const bytes = await doc.save();
-    const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
-
-    const first = await getDocumentBytes(blob);
-    const second = await getDocumentBytes(blob);
-
-    expect(second).toBe(first);
-    expect(first.byteLength).toBeGreaterThan(0);
-  });
-
-  it("shares reads across re-wrapped Files with identical identity metadata", async () => {
-    const doc = await PDFDocument.create();
-    doc.addPage();
-    const bytes = await doc.save();
-    const lastModified = 1726500000000;
-    const first = new File([bytes as BlobPart], "shared-doc.pdf", {
-      type: "application/pdf",
-      lastModified,
-    });
-    const second = new File([bytes as BlobPart], "shared-doc.pdf", {
-      type: "application/pdf",
-      lastModified,
-    });
-    const secondRead = vi.spyOn(second, "arrayBuffer");
-
-    await getDocumentBytes(first);
-    const shared = await getDocumentBytes(second);
-
-    expect(shared).toBe(await getDocumentBytes(first));
-    // Resolved from the file-key tier: no second full-file copy.
-    expect(secondRead).not.toHaveBeenCalled();
   });
 });

@@ -17,18 +17,6 @@ export interface AcroFormFieldInfo {
 
 const MAX_FIELD_DEPTH = 32;
 
-const textOf = async (
-  reader: PdfFileReader,
-  value: PdfValue | undefined,
-): Promise<string | null> => {
-  const resolved = await reader.resolveValue(value);
-  if (resolved?.kind === "string") {
-    return (await reader.stringText(resolved)) ?? null;
-  }
-  if (resolved?.kind === "name") return resolved.name;
-  return null;
-};
-
 const asDict = (
   value: PdfValue | undefined,
 ): Map<string, PdfValue> | undefined =>
@@ -40,25 +28,25 @@ const actionOf = async (
 ): Promise<ButtonAction | null> => {
   const action = asDict(await reader.resolveValue(value));
   if (!action) return null;
-  const type = await textOf(reader, action.get("S"));
+  const type = await reader.text(action.get("S"));
   switch (type) {
     case "Named":
       return {
         type: "named",
-        namedAction: (await textOf(reader, action.get("N"))) ?? "",
+        namedAction: (await reader.text(action.get("N"))) ?? "",
       };
     case "JavaScript":
       return {
         type: "javascript",
-        javascript: (await textOf(reader, action.get("JS"))) ?? "",
+        javascript: (await reader.text(action.get("JS"))) ?? "",
       };
     case "SubmitForm": {
       const target = await reader.resolveValue(action.get("F"));
       const targetMap = target?.kind === "dict" ? target.map : undefined;
       const url =
         (targetMap
-          ? await textOf(reader, targetMap.get("F"))
-          : await textOf(reader, target)) ?? "";
+          ? await reader.text(targetMap.get("F"))
+          : await reader.text(target)) ?? "";
       const flags = await reader.resolveValue(action.get("Flags"));
       return {
         type: "submitForm",
@@ -71,7 +59,7 @@ const actionOf = async (
     case "URI":
       return {
         type: "uri",
-        url: (await textOf(reader, action.get("URI"))) ?? "",
+        url: (await reader.text(action.get("URI"))) ?? "",
       };
     default:
       return null;
@@ -84,7 +72,7 @@ const mkCaptionOf = async (
 ): Promise<string | null> => {
   try {
     const mk = asDict(await reader.resolveValue(dict.get("MK")));
-    return mk ? await textOf(reader, mk.get("CA")) : null;
+    return mk ? ((await reader.text(mk.get("CA"))) ?? null) : null;
   } catch {
     return null;
   }
@@ -104,13 +92,13 @@ const optionsOf = async (
     try {
       const resolved = await reader.resolveValue(item);
       if (resolved?.kind === "array" && resolved.items.length >= 2) {
-        const exported = (await textOf(reader, resolved.items[0])) ?? "";
-        const displayed = (await textOf(reader, resolved.items[1])) ?? "";
+        const exported = (await reader.text(resolved.items[0])) ?? "";
+        const displayed = (await reader.text(resolved.items[1])) ?? "";
         exportValues.push(exported);
         displayValues.push(displayed);
         if (exported !== displayed) hasDifference = true;
       } else {
-        const value = (await textOf(reader, resolved)) ?? "";
+        const value = (await reader.text(resolved)) ?? "";
         exportValues.push(value);
         displayValues.push(value);
       }
@@ -138,7 +126,7 @@ const collectFields = async (
     const field = asDict(await reader.resolveValue(entry));
     if (!field || seen.has(field)) continue;
     seen.add(field);
-    const partial = await textOf(reader, field.get("T"));
+    const partial = await reader.text(field.get("T"));
     const name =
       parentName && partial
         ? `${parentName}.${partial}`
@@ -149,10 +137,11 @@ const collectFields = async (
     const widgets: Array<Map<string, PdfValue>> = [];
     if (kids?.kind === "array") {
       for (const kid of kids.items) {
-        const kidMap = asDict(await reader.resolveValue(kid));
+        const resolved = await reader.resolveValue(kid);
+        const kidMap = asDict(resolved);
         if (!kidMap) continue;
         if (kidMap.has("T")) {
-          childFields.push((await reader.resolveValue(kid)) ?? kid);
+          childFields.push(resolved ?? kid);
         } else {
           widgets.push(kidMap);
         }

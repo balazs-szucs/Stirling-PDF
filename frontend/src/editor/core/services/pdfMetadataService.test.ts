@@ -1,31 +1,4 @@
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { describe, it, expect, vi } from "vitest";
-
-// The validity probe reads the blob's prefix, which setupTests stubs with fixed
-// bytes no parser can read; gate on the declared type instead so the extraction
-// path under test still runs.
-vi.mock("@editor/services/fileAnalyzer", () => ({
-  FileAnalyzer: {
-    isValidPDF: async (file: File) => file.type === "application/pdf",
-  },
-}));
-
-// PDFium loads through a precompiled module from wasmPrecompiler, which starts
-// its own fetch at import time; compile the real wasm here so the service
-// exercises PDFium instead of a fetch stub that lands too late.
-vi.mock("@editor/services/wasmPrecompiler", async () => {
-  const wasmPath = createRequire(import.meta.url).resolve(
-    "@embedpdf/pdfium/pdfium.wasm",
-  );
-  const wasmBytes = await readFile(wasmPath);
-  return {
-    pdfiumWasmModulePromise: WebAssembly.compile(wasmBytes),
-    startEagerWasmCompilation: () => {},
-    pdfiumWasmUrl: () => "mem://pdfium-test.wasm",
-  };
-});
-
+import { describe, it, expect } from "vitest";
 import { extractPDFMetadata } from "@editor/services/pdfMetadataService";
 import { TrappedStatus } from "@editor/types/metadata";
 import { PDFDocument, PDFName, PDFString } from "@cantoo/pdf-lib";
@@ -64,11 +37,6 @@ describe("pdfMetadataService", () => {
     const file = new File([bytes as unknown as BlobPart], "sample.pdf", {
       type: "application/pdf",
     });
-    // setupTests stubs Blob.arrayBuffer with fixed bytes, which no parser can read.
-    Object.defineProperty(file, "arrayBuffer", {
-      configurable: true,
-      value: async () => bytes.buffer.slice(0) as ArrayBuffer,
-    });
 
     const result = await extractPDFMetadata(file);
     expect(result.success).toBe(true);
@@ -85,7 +53,6 @@ describe("pdfMetadataService", () => {
     const classification = result.metadata.customMetadata.find(
       (entry) => entry.key === "StirlingPDFClassification",
     );
-    expect(classification).toBeDefined();
     expect(classification?.value).toBe(
       JSON.stringify({ labels: ["Invoice", "Finance"] }),
     );

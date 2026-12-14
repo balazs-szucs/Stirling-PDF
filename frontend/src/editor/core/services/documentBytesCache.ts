@@ -32,6 +32,8 @@ const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
 const fingerprints = new WeakMap<Blob, Promise<string>>();
+const fileKeys = new WeakMap<Blob, string>();
+const released = new WeakSet<Blob>();
 
 function hashInto(hash: number, bytes: Uint8Array): number {
   let value = hash;
@@ -48,7 +50,7 @@ function hashInto(hash: number, bytes: Uint8Array): number {
  * identity, are what let the shared caches key by content rather than trusting
  * metadata alone.
  */
-export function documentFingerprint(blob: Blob): Promise<string> {
+function documentFingerprint(blob: Blob): Promise<string> {
   const cached = fingerprints.get(blob);
   if (cached) return cached;
   const promise = (async () => {
@@ -85,12 +87,14 @@ export function documentFingerprint(blob: Blob): Promise<string> {
  * anything larger stays identity-keyed. Bare Blobs carry no metadata and
  * return null.
  */
-export async function documentFileKey(blob: Blob): Promise<string | null> {
+async function documentFileKey(blob: Blob): Promise<string | null> {
   if (!(blob instanceof File) || blob.size > 2 * FINGERPRINT_WINDOW) {
     return null;
   }
   const fingerprint = await documentFingerprint(blob);
-  return `${blob.name}\u0000${blob.size}\u0000${blob.type}\u0000${blob.lastModified}\u0000${fingerprint}`;
+  const key = `${blob.name}\u0000${blob.size}\u0000${blob.type}\u0000${blob.lastModified}\u0000${fingerprint}`;
+  fileKeys.set(blob, key);
+  return key;
 }
 
 function rememberFileKey(key: string, buffer: ArrayBuffer): void {
@@ -107,21 +111,13 @@ function rememberFileKey(key: string, buffer: ArrayBuffer): void {
 }
 
 /** Drops the cached entry, e.g. for a large document whose worker copy is up. */
-export async function releaseDocumentBytes(blob: Blob): Promise<void> {
+export function releaseDocumentBytes(blob: Blob): void {
+  const key = fileKeys.get(blob);
+  released.add(blob);
   resolved.delete(blob);
   pending.delete(blob);
-  // No cached fingerprint: this Blob never created a key entry, so it has
-  // nothing to drop. Do not read the file only to release it.
-  if (!fingerprints.has(blob)) return;
-  let key: string | null = null;
-  try {
-    key = await documentFileKey(blob);
-  } catch {
-    // The file became unreadable after the read. The identity entries above
-    // are already gone, so there is nothing left to clean up.
-  } finally {
-    fingerprints.delete(blob);
-  }
+  fingerprints.delete(blob);
+  fileKeys.delete(blob);
   if (key) {
     resolvedByFileKey.delete(key);
     pendingByFileKey.delete(key);
@@ -147,12 +143,15 @@ export async function getDocumentBytes(blob: Blob): Promise<ArrayBuffer> {
   const inFlight = pending.get(blob);
   if (inFlight) return inFlight;
 
+  released.delete(blob);
   const reading = blob.arrayBuffer().then(
     (buffer) => {
-      resolved.set(blob, new WeakRef(buffer));
-      if (key) {
-        rememberFileKey(key, buffer);
-        pendingByFileKey.delete(key);
+      if (!released.has(blob)) {
+        resolved.set(blob, new WeakRef(buffer));
+        if (key) {
+          rememberFileKey(key, buffer);
+          pendingByFileKey.delete(key);
+        }
       }
       pending.delete(blob);
       return buffer;

@@ -130,10 +130,8 @@ function toFormField(
 }
 
 /**
- * PdfLibFormProvider — now backed by PDFium WASM.
- *
- * The class name is kept for backwards-compatibility with existing imports.
- * Internally everything goes through @embedpdf/pdfium.
+ * Extracts and fills AcroForm fields through PDFium WASM; the in-repo reader
+ * supplies the data PDFium does not expose (choice options, button actions).
  */
 export class PdfiumFormProvider implements IFormDataProvider {
   /** Provider identifier — kept as 'pdf-lib' for backwards-compatibility. */
@@ -221,7 +219,7 @@ export class PdfiumFormProvider implements IFormDataProvider {
     values: Record<string, string>,
     flatten: boolean,
   ): Promise<Blob> {
-    const arrayBuffer = await file.arrayBuffer();
+    const arrayBuffer = await getDocumentBytes(file);
     const m = await getPdfiumModule();
     const docPtr = await openRawDocumentSafe(arrayBuffer);
 

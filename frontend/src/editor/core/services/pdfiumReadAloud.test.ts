@@ -3,7 +3,7 @@ import {
   readAloudViewportTransform,
   sortReadAloudItems,
   type ReadAloudTextItem,
-} from "@editor/services/pdfiumService";
+} from "@editor/services/pdfiumReadAloud";
 
 function word(
   str: string,
