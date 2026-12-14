@@ -805,6 +805,13 @@ consumers; root is NO-SOURCE so execution never noticed). Fixed by declaring the
 before the full rerun. This also retroactively validates the round-7 CC advisory
 rollout against the `./gradlew test` graph, which had not been run since.
 
+**Upstream sync (Dec 2026):** merged `upstream/main` (57 commits, 567 files) into this
+branch (`ae88ccf89d`), 19 conflicted paths resolved by porting upstream logic into the
+Quarkus shapes: CSV/Excel via Office Convert 0.6.0, desktop-only analytics endpoint,
+firewall C1/C0 semantics from #9267, SIEM audit streaming ported to CDI (logback-only
+encoder/cleaner/postprocessor dropped; Quarkus JSON-logging equivalent is follow-up).
+Full `backend:check` + frontend install/typecheck/vitest green after the merge.
+
 ### Deferred backlog (fleet items not yet implemented)
 
 Tier 2 — needs an API-shape change, do as one deliberate pass each:
