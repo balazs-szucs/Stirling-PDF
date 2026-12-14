@@ -117,6 +117,8 @@ public class SPDFApplication {
         if (port != null) {
             serverPortStatic = port;
             baseUrlStatic = normalizeBackendUrl(appConfig.getBackendUrl(), port);
+            // Spring published the bound port here; ConfigController still reads this key.
+            System.setProperty("local.server.port", port);
         }
         // Log the actual runtime port for Tauri to parse
         log.info("Stirling-PDF running on port: {}", serverPortStatic);

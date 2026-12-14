@@ -99,8 +99,9 @@ dependencies {
         def nativeJar = configurations.detachedConfiguration(
                 dependencies.create("com.stirling:jpdfium-natives-${platform}:${jpdfiumVersion}"))
         nativeJar.transitive = false
+        def nativeJarFile = nativeJar.singleFile
         def licensesJar = tasks.register("jpdfiumLicensesJar-${platform}", Jar) {
-            from({ zipTree(nativeJar.singleFile) }) { include 'licenses/**' }
+            from({ zipTree(nativeJarFile) }) { include 'licenses/**' }
             archiveFileName = "jpdfium-licenses-${platform}-${jpdfiumVersion}.jar"
             destinationDirectory = layout.buildDirectory.dir('jpdfium-licenses')
         }
@@ -117,22 +118,29 @@ dependencies {
 tasks.register('stageJpdfiumNatives') {
     description = 'Extracts the JPDFium native libraries for the selected platforms into a directory.'
     def platforms = resolveJpdfiumPlatforms('jpdfiumNativePlatforms')
+    // Captured locals, resolved eagerly: the configuration cache serializes task actions, and
+    // neither Project ext properties nor Configuration objects survive that serialization.
+    def jpdfiumVersionValue = jpdfiumVersion.toString()
     def nativeJars = configurations.detachedConfiguration(
-            *platforms.collect { dependencies.create("com.stirling:jpdfium-natives-${it}:${jpdfiumVersion}") })
+            *platforms.collect { dependencies.create("com.stirling:jpdfium-natives-${it}:${jpdfiumVersionValue}") })
     nativeJars.transitive = false
-    def xzClasspath = configurations.detachedConfiguration(dependencies.create("com.stirling:jpdfium:${jpdfiumVersion}"))
+    def xzClasspath = configurations.detachedConfiguration(dependencies.create("com.stirling:jpdfium:${jpdfiumVersionValue}"))
+    def nativeJarFiles = nativeJars.files.toList()
+    def xzJarFiles = xzClasspath.files.toList()
     def outputDir = layout.buildDirectory.dir('jpdfium-natives')
-    inputs.files(nativeJars)
+    inputs.files(nativeJarFiles)
+    inputs.files(xzJarFiles)
     inputs.property('platforms', platforms)
+    inputs.property('jpdfiumVersion', jpdfiumVersionValue)
     outputs.dir(outputDir)
     doLast {
         def root = outputDir.get().asFile
         root.deleteDir()
-        def xzLoader = new URLClassLoader(xzClasspath.files.collect { it.toURI().toURL() } as URL[], (ClassLoader) null)
+        def xzLoader = new URLClassLoader(xzJarFiles.collect { it.toURI().toURL() } as URL[], (ClassLoader) null)
         def xzStream = xzLoader.loadClass('org.tukaani.xz.XZInputStream').getConstructor(InputStream)
         try {
             platforms.each { platform ->
-                def jar = nativeJars.files.find { it.name == "jpdfium-natives-${platform}-${jpdfiumVersion}.jar" }
+                def jar = nativeJarFiles.find { it.name == "jpdfium-natives-${platform}-${jpdfiumVersionValue}.jar" }
                 def prefix = "natives/${platform}/"
                 def platformDir = new File(root, platform)
                 def licenseDir = new File(platformDir, 'licenses')

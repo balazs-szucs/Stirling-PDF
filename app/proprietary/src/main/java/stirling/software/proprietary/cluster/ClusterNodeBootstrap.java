@@ -41,7 +41,9 @@ public class ClusterNodeBootstrap implements SmartLifecycle {
     private final ApplicationProperties applicationProperties;
     private final InstanceRegistry instanceRegistry;
 
-    @ConfigProperty(name = "server.port", defaultValue = "8080")
+    // quarkus.http.port defaults through server.port (see application.properties), so this
+    // also honours a port set only as QUARKUS_HTTP_PORT, which server.port would miss.
+    @ConfigProperty(name = "quarkus.http.port", defaultValue = "8080")
     private int serverPort;
 
     private volatile String nodeId;

@@ -844,3 +844,115 @@ Tier 3 — decisions recorded by the fleet, not scheduled:
   RSS -21%, +213 MB cache) — packaging decision, not code.
 - Native image finish: harvest `SunHints$Key` onward into `native-image.properties`, enable
   extensions in the desktop task, link, container-smoke with production H2 URL.
+
+## Round 9: fleet #2 synthesis, strict configuration cache, quick wins (Dec 2026)
+
+A second fleet (~100 agents, areas the first fleet did not cover, cross-checked against
+Keycloak/Quarkus/PDFBox and other Java projects) was synthesized into the verdicts below.
+Implemented this round from its confirmed list; the rest is recorded as backlog, not
+scheduled work.
+
+**Strict configuration cache** (`problems=fail` in `gradle.properties`, was `warn`):
+
+- `stageJpdfiumNatives` was broken outright (not just on reuse): its `doLast` reached the
+  `jpdfiumVersion` ext property through the task, and captured `Configuration` objects.
+  Fixed by capturing the version string and resolved file lists as locals in the register
+  closure (the `printVersion` pattern), adding the xz classpath as a declared input, and
+  the same eager-`singleFile` capture for `jpdfiumLicensesJar-*`. Verified: store, reuse,
+  and execution-from-reused-cache (outputs deleted between runs) all pass, checksums intact.
+- License-report tasks are execution-incompatible with the cache in any mode (confirmed:
+  53 serialization problems under strict, all `Project` references inside the jk1 plugin's
+  tasks). `.taskfiles/backend.yml` license commands now pass `--no-configuration-cache`
+  (keeping `--no-parallel`); the tasks themselves pass (29s).
+- SwaggerHub plugin 1.3.2 removed (its `UploadTask.isPrivate Boolean` is the build's sole
+  Gradle 10 deprecation; 1.3.2 is the latest upstream). The workflow now curls the same
+  request the plugin's own client made — verified against the plugin sources:
+  `POST /apis/{owner}/Stirling-PDF?version=…&isPrivate=false&oas=3.0.0`, `Authorization`
+  header, JSON body from `SwaggerDoc.json`, `--fail-with-body` for error parity. The now
+  unused "Install Task" step went with it.
+- `writeVersion` timestamp poison fixed: `comment = "${new Date()}"` made the task
+  out-of-date every run, rewriting `version.properties` into the source tree and
+  invalidating the configuration cache for every graph touching `:common`. Static comment
+  now; `generateOpenApiDocs` store→reuse→execute-from-reuse verified after the fix.
+- SonarQube plugin 7.5.0.8588 → 7.6.0.18749 (portal-verified to exist).
+- Full `task backend:check` green under strict (format + all module tests).
+
+**Quick wins implemented:**
+
+- Rhino 1.9.1 → 1.9.3 (two Criticals; 1.9.3 verified on Maven Central).
+- Proprietary veraPDF pin 1.30.2 → 1.30.4, aligning with core (Gradle already resolved
+  1.30.4; this makes the pin honest).
+- Dead `preflightFormat` excised from `ConvertPDFToPDFA.PdfaProfile` (field, constructor
+  parameter, getter had zero callers; `Format.PDF_A1B` constants and the import went too).
+  Reflection-based profile tests (`getPart`/`getDisplayName`) unaffected and green.
+- Single-flight token fetch: `ApiTokenCache` now uses Caffeine's atomic
+  `Cache.get(key, loader)` (checked `IOException` unwrapped from `UncheckedIOException`;
+  failures cache nothing). `ExpiringTokenCache.get` uses `ConcurrentHashMap.compute`
+  (atomic per key; a throwing fetch leaves any stale entry untouched). Both previously did
+  check-then-fetch-then-put, so concurrent first uses stampeded the vendor token endpoint.
+- Bound-port plumbing: `SPDFApplication.onHttpStart` publishes the real bound port as the
+  `local.server.port` system property (the Spring-era key `ConfigController` reads; the
+  desktop's ephemeral-port QR/share URLs previously resolved to `:0`), `ConfigController`
+  falls back to that system property when the config lookup misses, and
+  `ClusterNodeBootstrap` now injects `quarkus.http.port` instead of `server.port` (the
+  former adds nothing when set via `server.port`, and also honours `QUARKUS_HTTP_PORT`-only
+  deployments, which the old injection missed entirely).
+- `quarkus.scheduler.metrics.enabled=true` (per-job metrics on the Prometheus scrape;
+  config key verified present in the 4.0.2 scheduler extension jar).
+- Frontend R6: Add Password default key length 128 → 256 (backend `AddPasswordRequest`
+  already defaults to 256; 128-bit AES becomes opt-in), including the suggested-automation
+  template; the one fallback test expectation updated.
+
+**Verification:** `task backend:check` green under strict CC (final-state rerun);
+targeted suites for every touched class green (ConvertPDFToPDFA*, ConfigControllerTest,
+SPDFApplicationMoreTest, ClusterNodeBootstrapTest, ExternalApiCaller token tests);
+`generateOpenApiDocs` boots the packaged app and writes `SwaggerDoc.json` (3.8 MB) under
+strict, store+reuse verified; licenses pass via the per-invocation opt-out and fail under
+strict without it (expected, documented above); frontend targeted vitest 54/54 + core
+typecheck clean; comment-lint clean.
+
+**Known pre-existing failure (not this round):** `task frontend:check` fails at
+`format:check` on `fileActions.ts` and `fileStorage.quota.test.ts` — both clean at HEAD
+(verified: untouched by this round, oxfmt wants a 5-line reformat from the Round 8 quota
+commit vs current oxfmt rules). Left alone deliberately; belongs with the quota work.
+
+### Fleet #2 verdicts recorded (not yet scheduled)
+
+Adopt (sequenced, mostly Tier 2/3): session/JWT hybrid (reuse the in-repo MCP refresh
+pattern); scheduler lock-wrap for ~12 singleton jobs via existing `DistributedLock`
+(ShedLock rejected, Quartz only for one dynamic-schedule site); Valkey Streams for job
+lifecycle events and multi-node SSE (consumer-group dispatch deferred); strict-CC follow-up
+is done above; JMH manual per-module sourceSet (P0 target: multipart CR-jump, with a
+CodeSource guard asserting the copied parser classes load from our own classes dir);
+Jazzer nightly JVM fuzzing of Stirling wrappers only; k6 load baseline (two workload
+models, ABBA on a quiet pinned host); in-JVM PDF visual-regression pilot; oasdiff
+committed-baseline gate; jqwik conditional pilot (`:common` first); Helix-Helvetica
+search/FTS quality fixes before any engine change; Toxiproxy chaos for the Valkey lock
+(S1–S4 scenarios); passkeys as an augment (`quarkus-security-webauthn`); breached-password
+screening at the `UserService` choke points before DPoP; SIEM content pack before any
+anomaly detector; local RFC 8693-profile delegation JWT replacing `InternalApiClient`
+impersonation (engine verifies the signed token instead of trusting `X-User-Id`);
+token-exchange and Turnstile (SaaS first); ClamAV opt-in INSTREAM gate; Presidio sidecar
+only after in-Java checksum recognizers; PP-DocLayout-M spike for accessibility tagging;
+auto-tagging heuristic parity before any ML; axe-core Playwright gate; GlitchTip opt-in;
+JFR first, async-profiler on demand, Beyla opt-in sidecar; Sigstore keyless P1; SLSA L2
+containers; self-hosted Scalar docs (retire SwaggerHub) once the curl upload bedded in;
+exec-joinery: engine bulkhead + circuit breaker via SmallRye FT (no POST retry);
+`@ReadOnlyTransactional` on audit reads + export streaming before any replica work.
+
+Reject/defer (recorded so they are not re-litigated): Hibernate Reactive (no H2 driver,
+REQUIRED-only transactions); Keycloak embed (Zitadel Tier-2 recipe instead); Bazel;
+Kotlin DSL (defer); PF4J; JPMS authoring (drift guard only); iText/MuPDF (AGPL);
+PDFBox 4.0 (unreleased — only the dead preflight field above was excised); GraphQL;
+ElectricSQL (delta endpoint + invalidation hint instead); shadcn/Radix swap (stay Mantine);
+Tauri mobile; Photino/JCEF; Camunda (licensing) / Temporal (defer); LangChain4j in Java
+(AI stays in the Python engine); LLM gateway (FallbackModel + configure-only suffices);
+Infinispan/Valkey replacement; SOPS+age as default (desktop Linux keyring gap instead);
+native PGO (not on Mandrel); framework re-evaluation — stay Quarkus; the real cliff is
+the Quarkus LTS window (27 Jan 2027), not the framework choice.
+
+Still open from earlier rounds, unchanged: streaming response family (Tier 2, design
+scoped in Round 8), API-key P0-2 hash-at-rest sequence, native-image finish (parse-stage
+optional-dependency blocker recorded in Round 8), scheduler explicit `identity=` across
+~40 sites (cosmetic churn — metrics flag above is the valuable half; identities are
+already unique class+method by construction).

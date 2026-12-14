@@ -1,6 +1,7 @@
 package stirling.software.proprietary.integration.api;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -89,14 +90,21 @@ public class ApiTokenCache {
      * @throws IOException if the login call fails or returns no token
      */
     String token(ApiConnectionSettings settings) throws IOException {
-        String key = cacheKey(settings);
-        String cached = tokens.getIfPresent(key);
-        if (cached != null) {
-            return cached;
+        // Cache.get computes atomically per key: concurrent first uses share one login
+        // instead of stampeding the vendor (the rate-limit the class doc warns about).
+        try {
+            return tokens.get(
+                    cacheKey(settings),
+                    ignored -> {
+                        try {
+                            return login(settings);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    });
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
-        String token = login(settings);
-        tokens.put(key, token);
-        return token;
     }
 
     /** Drop the cached token, e.g. after a 401 says it is no longer accepted. */
