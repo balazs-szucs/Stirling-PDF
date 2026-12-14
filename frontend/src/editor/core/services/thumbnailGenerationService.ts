@@ -331,6 +331,11 @@ export class ThumbnailGenerationService {
   ): void {
     const sizeBytes = thumbnail.length * 2; // Rough estimate for base64 string
 
+    // Overwriting an entry must release its old size first, or accounting drifts up
+    // and the cache evicts early forever after.
+    const replaced = this.thumbnailCache.get(pageId);
+    if (replaced) this.currentCacheSize -= replaced.sizeBytes;
+
     // Enforce cache size limits
     while (
       this.currentCacheSize + sizeBytes > this.maxCacheSizeBytes &&

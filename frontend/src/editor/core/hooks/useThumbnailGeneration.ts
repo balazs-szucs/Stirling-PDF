@@ -11,6 +11,7 @@ interface ThumbnailRequest {
   pageId: string;
   file: File;
   pageNumber: number;
+  scale: number;
   resolve: (thumbnail: string | null) => void;
   reject: (error: Error) => void;
 }
@@ -46,7 +47,10 @@ async function processRequestQueue() {
       const batch = requestQueue.splice(0, batchSize);
 
       // Group by file to process efficiently
-      const fileGroups = new Map<File, ThumbnailRequest[]>();
+      const fileGroups = new Map<
+        string,
+        { file: File; scale: number; requests: ThumbnailRequest[] }
+      >();
 
       // First, resolve any cached thumbnails immediately
       const uncachedRequests: ThumbnailRequest[] = [];
@@ -60,15 +64,18 @@ async function processRequestQueue() {
         } else {
           uncachedRequests.push(request);
 
-          if (!fileGroups.has(request.file)) {
-            fileGroups.set(request.file, []);
+          const groupKey = `${request.file.name}:${request.file.size}:${request.file.lastModified}:${request.scale}`;
+          let group = fileGroups.get(groupKey);
+          if (!group) {
+            group = { file: request.file, scale: request.scale, requests: [] };
+            fileGroups.set(groupKey, group);
           }
-          fileGroups.get(request.file)!.push(request);
+          group.requests.push(request);
         }
       }
 
       // Process each file group with batch thumbnail generation
-      for (const [file, requests] of fileGroups) {
+      for (const { file, scale, requests } of fileGroups.values()) {
         if (requests.length === 0) continue;
 
         try {
@@ -83,7 +90,7 @@ async function processRequestQueue() {
             fileId,
             file,
             pageNumbers,
-            { scale: 1.0, quality: 0.8, batchSize: BATCH_SIZE },
+            { scale, quality: 0.8, batchSize: BATCH_SIZE },
             (_progress) => {
               // Optional: Could emit progress events here for UI feedback
             },
@@ -198,6 +205,7 @@ export function useThumbnailGeneration() {
       pageId: string,
       file: File,
       pageNumber: number,
+      scale: number = 1.0,
     ): Promise<string | null> => {
       // Check cache first for immediate return
       const cached = thumbnailGenerationService.getThumbnailFromCache(pageId);
@@ -217,6 +225,7 @@ export function useThumbnailGeneration() {
           pageId,
           file,
           pageNumber,
+          scale,
           resolve: (result: string | null) => {
             activeRequests.delete(pageId);
             resolve(result);

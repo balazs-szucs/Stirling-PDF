@@ -23,6 +23,12 @@ const NOTIFY_MS = 60;
 /** Longest side of an image page's tile, in pixels: near the 842px a PDF A4
  *  page renders its tile at, so an image is as sharp as its neighbours. */
 const IMAGE_PAGE_THUMBNAIL_SIZE = 1024;
+/** PDF render scale for tiles (~136x184 CSS px at zoom 1): 0.45 gives ~2x
+ *  retina headroom on an A4 page without rasterizing 5x the pixels of scale 1. */
+const DEFAULT_TRACK_THUMBNAIL_SCALE = 0.45;
+/** Bound on locally resolved thumbnails; the service cache (1GB LRU) remains
+ *  the backing store, this map only mirrors recently served tiles. */
+const RESOLVED_CACHE_LIMIT = 256;
 
 export interface TrackThumbnailStore {
   subscribe: (listener: () => void) => () => void;
@@ -40,7 +46,9 @@ export interface TrackThumbnailStore {
  * pushing each arriving thumbnail through a prop would re-render every tile in
  * the track. Tiles subscribe individually via {@link useTrackThumbnail}.
  */
-export function useTrackThumbnails(): TrackThumbnailStore {
+export function useTrackThumbnails(
+  thumbnailScale = DEFAULT_TRACK_THUMBNAIL_SCALE,
+): TrackThumbnailStore {
   const selectors = useFileSelectors();
   const { requestThumbnail, getThumbnailFromCache, addThumbnailToCache } =
     useThumbnailGeneration();
@@ -48,6 +56,7 @@ export function useTrackThumbnails(): TrackThumbnailStore {
   const resolvedRef = useRef(new Map<string, string>());
   const listenersRef = useRef(new Set<() => void>());
   const inFlightRef = useRef(new Set<string>());
+  const queuedKeysRef = useRef(new Set<string>());
   const queueRef = useRef<SourceTrackPage[]>([]);
   const notifyTimerRef = useRef<number | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -62,6 +71,17 @@ export function useTrackThumbnails(): TrackThumbnailStore {
     }, NOTIFY_MS);
   }, []);
 
+  const setResolved = useCallback((key: string, thumbnail: string) => {
+    const resolved = resolvedRef.current;
+    resolved.delete(key);
+    resolved.set(key, thumbnail);
+    while (resolved.size > RESOLVED_CACHE_LIMIT) {
+      const oldest = resolved.keys().next().value;
+      if (oldest === undefined) break;
+      resolved.delete(oldest);
+    }
+  }, []);
+
   const pump = useCallback(() => {
     while (
       inFlightRef.current.size < MAX_IN_FLIGHT &&
@@ -70,12 +90,13 @@ export function useTrackThumbnails(): TrackThumbnailStore {
       const page = queueRef.current.shift();
       if (!page) break;
       const key = sourcePageKey(page);
+      queuedKeysRef.current.delete(key);
       if (resolvedRef.current.has(key) || inFlightRef.current.has(key))
         continue;
 
       const cached = getThumbnailFromCache(key);
       if (cached) {
-        resolvedRef.current.set(key, cached);
+        setResolved(key, cached);
         scheduleNotify();
         continue;
       }
@@ -85,17 +106,18 @@ export function useTrackThumbnails(): TrackThumbnailStore {
 
       inFlightRef.current.add(key);
       const rendering = isPageImage(file)
-        ? generateImageThumbnail(file, IMAGE_PAGE_THUMBNAIL_SIZE).then(
-            (thumbnail) => {
-              addThumbnailToCache(key, thumbnail, page.sourceFileId);
-              return thumbnail;
-            },
-          )
-        : requestThumbnail(key, file, page.sourcePageNumber);
+        ? generateImageThumbnail(
+            file,
+            Math.round(IMAGE_PAGE_THUMBNAIL_SIZE * thumbnailScale),
+          ).then((thumbnail) => {
+            addThumbnailToCache(key, thumbnail, page.sourceFileId);
+            return thumbnail;
+          })
+        : requestThumbnail(key, file, page.sourcePageNumber, thumbnailScale);
       rendering
         .then((thumbnail) => {
           if (thumbnail) {
-            resolvedRef.current.set(key, thumbnail);
+            setResolved(key, thumbnail);
             scheduleNotify();
           }
         })
@@ -113,14 +135,16 @@ export function useTrackThumbnails(): TrackThumbnailStore {
     requestThumbnail,
     scheduleNotify,
     selectors,
+    setResolved,
+    thumbnailScale,
   ]);
 
   const enqueue = useCallback(
     (page: SourceTrackPage) => {
       const key = sourcePageKey(page);
       if (resolvedRef.current.has(key) || inFlightRef.current.has(key)) return;
-      if (queueRef.current.some((queued) => sourcePageKey(queued) === key))
-        return;
+      if (queuedKeysRef.current.has(key)) return;
+      queuedKeysRef.current.add(key);
       queueRef.current.push(page);
       pump();
     },
