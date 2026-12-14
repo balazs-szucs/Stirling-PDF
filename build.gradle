@@ -695,6 +695,9 @@ repositories {
 }
 
 dependencies {
+    // Subprojects consume version-less Quarkus api deps managed by their own platform;
+    // that platform is not published to consumers, so root aligns the same BOM itself.
+    implementation platform("io.quarkus.platform:quarkus-bom:${quarkusVersion}")
     implementation project(':stirling-pdf')
     implementation project(':common')
     if (rootProject.ext.isSecurityDisabled()) {

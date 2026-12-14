@@ -455,10 +455,10 @@ the builder) and sets `-H:DeadlockWatchdogInterval=3600`.
 
 **Builds 28–30 (same wall):** 28 reached heap verification in 19 minutes and died on the
 original `closeLock` error; verifier warnings show `FontManagerFactory.instance` /
-`X11FontManager` statics being scanned despite package runtime-init. 29 flipped
+`X11FontManager` static fields being scanned despite package runtime-init. 29 flipped
 `FontManagerFactory` from build-time-init to the `quarkus-awt` package set
-(`sun.font,sun.awt,java.awt,sun.java2d` runtime-init): identical failure, AWT statics
-still scanned. 30 added `-H:TraceClassInitialization` for the six suspect classes: no
+(`sun.font,sun.awt,java.awt,sun.java2d` runtime-init): identical failure, AWT static
+fields still scanned. 30 added `-H:TraceClassInitialization` for the six suspect classes: no
 firings at all (their `<clinit>`s never execute in the builder), and
 `--trace-object-instantiation` stayed silent throughout — the instance enters the heap
 without class initialization (analysis-created constant or constructor-only paths), so
@@ -739,3 +739,59 @@ instead of failing CI and simply don't reuse. Full enablement remains future wor
 - Lazy dependency probes: the first app-config request pays probe latency (≥8 s only
   with a broken PATH; ~100 ms typical), and tool endpoints can briefly show enabled
   before probes run.
+
+## Round 8: fleet P0 follow-through (Dec 2026)
+
+Implemented from the fleet backlog, each batch verified with its targeted suite before
+commit:
+
+- **Ghostscript hardening** (`cb42f737f0`): pin 10.08.1; explicit `-dSAFER` at all seven
+  direct `gs` sites (safety previously rested on the >=9.50 default-on); dead bare-directory
+  `--permit-file-read/write` grants fixed to `/*` at the PDF/X and font-embed sites (a bare
+  dir matched nothing — coverage came from CLI auto-permit); `ProcessExecutor.validateCommand`
+  rejects `-dNOSAFER`/`-dDELAYSAFER`.
+- **API keys cannot manage API keys** (`0b820b6836`): `PrincipalPolicy.isHumanUser` excludes
+  `ApiKeyAuthenticationToken` (legacy key reveal/rotate endpoints), and
+  `ApiKeyManagementService.requireCaller` returns 403 for API-key principals — covering the
+  SaaS flavor too, whose `EntitlementGuard` only blocked anonymous callers.
+- **IndexedDB quota governance** (`333370f6c7`): persistent storage requested once per
+  session; stores preflight against `StorageManager.estimate` and reclaim orphaned
+  superseded versions (never live leaves) when short; a quota refusal during the write gets
+  one reclaim-and-retry, then fails as a typed `StorageQuotaError` with a single alert.
+  `fileActions` no longer swallows quota failures behind a resolved `addFiles` — they are
+  rethrown after all chunk writes settle. `getStorageStats` subtracts origin-wide usage when
+  reported. Frontend vitest 7 files / 45 tests + core typecheck green.
+- **`maxParallelForks`** (`17c9aa9f0f`): the setting sat on the root project (no tests —
+  a silent no-op); moved into `subprojects`, capped at 4 forks.
+- **JobQueue Phase 1** (`661a20eff5`): the shared execution semaphore is fair (slots granted
+  in arrival order); all three acquire sites (queued, async, and now synchronous — previously
+  the one ungated path) use a bounded `tryAcquire` against `max-wait-time-ms`. Sync slot
+  timeout fails fast with 503; pre-start (null permits) behaviour unchanged.
+- **VeraPDF spool** (`673083002f`): `validatePDF` no longer slurps the document with
+  `readAllBytes` — veraPDF parses it up to three times, so inputs above 64 MB spool to a
+  temp file (streamed copy), each parse opens a fresh `FileInputStream`, `hasOversizedXmp`
+  gains a `Path` overload, and the spool is deleted in a `finally`. Test asserts the verdict
+  on a >64 MB document and zero temp-file residue.
+
+### Deferred backlog (fleet items not yet implemented)
+
+Tier 2 — needs an API-shape change, do as one deliberate pass each:
+
+- Streaming response family: `OfficeToPdfService.convertHtml` output, `AttachmentService`
+  ZIP `BAOS` (whole-archive heap copy), `PdfSigningServiceImpl` input/output buffers. All
+  sit behind `byte[]` controller boundaries; fix by threading temp-file/`Resource` returns
+  through the three convert controllers and the cert-sign session flow.
+- Thumbnail worker pool + `Blob` returns in `thumbnailGenerationService`.
+- Webhook outbound outbox/retry + inbound timestamp/dedup.
+- API-key P0-2: legacy plaintext keys to hash-at-rest, and remove `InternalApiClient`
+  impersonation.
+
+Tier 3 — decisions recorded by the fleet, not scheduled:
+
+- Flyway (heal-then-baseline) over Liquibase; Tika ingress-only; hand-rolled MCP stays;
+  HTTP/JSON to the Python engine stays; Valkey stays (no Infinispan); custom audit stays
+  (no Envers); Quartz only selectively for multinode-Postgres timers.
+- Leyden `aot-jar` cache as the desktop packaging default (measured round 3: boot -47%,
+  RSS -21%, +213 MB cache) — packaging decision, not code.
+- Native image finish: harvest `SunHints$Key` onward into `native-image.properties`, enable
+  extensions in the desktop task, link, container-smoke with production H2 URL.
