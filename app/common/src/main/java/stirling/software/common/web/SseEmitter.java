@@ -3,7 +3,6 @@ package stirling.software.common.web;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +15,8 @@ import io.smallrye.mutiny.operators.multi.processors.UnicastProcessor;
 
 import jakarta.ws.rs.sse.OutboundSseEvent;
 
+import stirling.software.common.util.ExecutorFactory;
+
 /**
  * Spring-style SSE emitter over a Mutiny stream. Controllers return {@link #toMulti()} from a
  * {@code @Produces(SERVER_SENT_EVENTS)} method; events sent before subscription are buffered.
@@ -23,8 +24,7 @@ import jakarta.ws.rs.sse.OutboundSseEvent;
 public class SseEmitter {
 
     private static final ScheduledExecutorService TIMER =
-            Executors.newSingleThreadScheduledExecutor(
-                    Thread.ofPlatform().daemon().name("sse-timeout").factory());
+            ExecutorFactory.newSingleVirtualThreadScheduledExecutor();
 
     private final UnicastProcessor<OutboundSseEvent> processor = UnicastProcessor.create();
     private final List<Runnable> timeoutCallbacks = new ArrayList<>();

@@ -492,6 +492,19 @@ device` (98% full from other sessions' Docker images/build cache) — pruned dan
 images only (2 GB; the 39.7 GB "reclaimable" estimate shared layers with active images),
 active images untouched.
 
+**Builds 39–43 (bulk families, stopped at 43):** bulk package overrides cleared one
+family per build — `java.awt.image` (build 40, after `ComponentColorModel`),
+`java.awt.color` (build 41, `ICC_ColorSpace`), `sun.java2d.cmm` (build 42,
+`ProfileDeferralInfo`) — then exact nested-class tokens proved necessary under the
+runtime-init `sun.awt` package: `SunHints`/`SunHints$Value` cleared in build 43,
+surfacing `SunHints$Key` next. Pattern: analysis embeds instances of runtime-init
+classes as constants (static finals in Batik/POI/PDFBox/officeconvert paths); bulk
+build-time packages work only where no runtime package token competes (longest-prefix
+wins), nested classes need individual exact tokens. Stopped at 43 builds total: every
+discovered override is recorded in the in-repo `native-image.properties`, and finishing
+the harvest (`SunHints$Key` and beyond) plus wiring the desktop task is the deliberate
+follow-up — not more blind iterations. No binary linked.
+
 **Accumulated flags (build 25):** runtime-init — OnnxFormDetector,
 Log4JLogger, OrtEnvironment, Lettuce DefaultClientResources(+Builder), 23
 Stirling static-state holders, commons-compress Zstd×2, JJWT Randoms, POI
