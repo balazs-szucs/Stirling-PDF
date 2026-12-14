@@ -3,8 +3,13 @@ package stirling.software.SPDF.service;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
@@ -41,6 +46,11 @@ public class VeraPDFService {
     private static final String NOT_PDFA_STANDARD_ID = "not-pdfa";
     private static final String NOT_PDFA_STANDARD_NAME =
             "Not PDF/A (no PDF/A identification metadata)";
+
+    // VeraPDF parses the input repeatedly, so it must be re-readable. Up to this size the
+    // bytes stay in memory; above it they spool to a temp file instead of holding the whole
+    // document on the heap for every parse.
+    static final int SPOOL_THRESHOLD_BYTES = 64 * 1024 * 1024;
 
     // First-use init: the foundry profile load must not tax boot for deployments that never
     // validate; attempted once under lock, failure logged as before.
@@ -214,147 +224,191 @@ public class VeraPDFService {
             throws IOException, ValidationException, ModelParsingException, EncryptedPdfException {
 
         initialize();
-        byte[] pdfBytes = pdfStream.readAllBytes();
-        List<PDFVerificationResult> results = new ArrayList<>();
-
-        if (hasOversizedXmp(pdfBytes)) {
-            log.warn("Skipping standards validation: an XMP packet exceeds the size limit");
-            results.add(
-                    buildErrorResult(
-                            null,
-                            null,
-                            "Not validated: an XMP metadata packet is larger than "
-                                    + XmpUtils.MAX_XMP_BYTES
-                                    + " bytes"));
-            return results;
+        // VeraPDF parses the document repeatedly (detection, quick check, then once per
+        // flavour), so the source must be re-readable. Small inputs stay in memory; above
+        // the threshold they spool to a temp file instead of holding the whole document
+        // on the heap for every parse.
+        byte[] pdfBytes = pdfStream.readNBytes(SPOOL_THRESHOLD_BYTES + 1);
+        Path spoolFile = null;
+        if (pdfBytes.length > SPOOL_THRESHOLD_BYTES) {
+            spoolFile = Files.createTempFile("stirling-verapdf-", ".pdf");
+            try (OutputStream out = Files.newOutputStream(spoolFile)) {
+                out.write(pdfBytes);
+                pdfStream.transferTo(out);
+            }
+            pdfBytes = null;
         }
-
-        PDFAFlavour declaredFlavour;
-        List<PDFAFlavour> detectedFlavours;
-
-        try (PDFAParser detectionParser =
-                Foundries.defaultInstance().createParser(new ByteArrayInputStream(pdfBytes))) {
-            detectedFlavours = detectedFlavours(detectionParser);
-            declaredFlavour = firstFlavour(detectedFlavours);
-        }
-
-        // For PDF/A flavours, we need to validate first to check if PDF/A identification exists in
-        // XMP
-        // If declaredFlavour is PDF/A, do a quick validation to check for PDF/A identification
-        // schema
-        boolean hasValidPdfaMetadata = false;
-        if (isPdfaFlavour(declaredFlavour)) {
-            try (PDFAParser quickParser =
-                    Foundries.defaultInstance()
-                            .createParser(new ByteArrayInputStream(pdfBytes), declaredFlavour)) {
-                PDFAValidator quickValidator =
-                        Foundries.defaultInstance().createValidator(declaredFlavour, false);
-                ValidationResult quickResult = quickValidator.validate(quickParser);
-
-                // Check if the document has the PDF/A Identification extension schema (clause
-                // 6.7.11, test 1)
-                // OR if it lacks XMP metadata entirely (clause 6.7.2, test 1)
-                // If either of these errors is present, the document is NOT a declared PDF/A
-                hasValidPdfaMetadata = true;
-                for (TestAssertion assertion : quickResult.getTestAssertions()) {
-                    if (assertion.getStatus() == TestAssertion.Status.FAILED
-                            && assertion.getRuleId() != null) {
-                        String clause = assertion.getRuleId().getClause();
-                        int testNumber = assertion.getRuleId().getTestNumber();
-
-                        // Missing XMP metadata entirely (clause 6.7.2, test 1)
-                        if ("6.7.2".equals(clause) && testNumber == 1) {
-                            hasValidPdfaMetadata = false;
-                            log.debug(
-                                    "Document lacks XMP metadata (6.7.2): {}",
-                                    assertion.getMessage());
-                            break;
-                        }
-
-                        // Missing PDF/A identification schema in XMP (clause 6.7.11, test 1)
-                        if ("6.7.11".equals(clause) && testNumber == 1) {
-                            hasValidPdfaMetadata = false;
-                            log.debug(
-                                    "Document lacks PDF/A identification in XMP (6.7.11): {}",
-                                    assertion.getMessage());
-                            break;
-                        }
+        final byte[] inMemoryBytes = pdfBytes;
+        final Path spool = spoolFile;
+        Supplier<InputStream> openSource =
+                () -> {
+                    try {
+                        return spool != null
+                                ? Files.newInputStream(spool)
+                                : new ByteArrayInputStream(inMemoryBytes);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
                     }
-                }
-            } catch (Exception e) {
-                log.debug("Error checking for PDF/A identification: {}", e.getMessage());
-                hasValidPdfaMetadata = false;
-            }
-        }
+                };
+        try {
+            List<PDFVerificationResult> results = new ArrayList<>();
 
-        List<PDFAFlavour> flavoursToValidate = new ArrayList<>();
-        boolean hasPdfaDeclaration = isPdfaFlavour(declaredFlavour) && hasValidPdfaMetadata;
-
-        if (declaredFlavour != null) {
-            boolean isDeclaredPdfa = isPdfaFlavour(declaredFlavour);
-            if (isDeclaredPdfa && hasPdfaDeclaration) {
-                flavoursToValidate.add(declaredFlavour);
-            } else if (!isDeclaredPdfa) {
-                flavoursToValidate.add(declaredFlavour);
-            }
-        }
-
-        for (PDFAFlavour flavour : detectedFlavours) {
-            if (flavour.equals(declaredFlavour)) {
-                continue;
-            }
-
-            if (PDFFlavours.isFlavourFamily(flavour, PDFAFlavour.SpecificationFamily.PDF_A)) {
-                if (hasPdfaDeclaration) {
-                    flavoursToValidate.add(flavour);
-                } else {
-                    log.debug(
-                            "Ignoring detected PDF/A flavour {} because no PDF/A declaration exists in XMP",
-                            flavour.getId());
-                }
-            } else if (PDFFlavours.isFlavourFamily(flavour, PDFAFlavour.SpecificationFamily.PDF_UA)
-                    || PDFFlavours.isFlavourFamily(
-                            flavour, PDFAFlavour.SpecificationFamily.WTPDF)) {
-                flavoursToValidate.add(flavour);
-            }
-        }
-
-        // Never force PDF/UA here - it flags every ordinary document as non-compliant and doubles
-        // verify cost; /accessibility-report checks PDF/UA on demand.
-        if (!hasPdfaDeclaration) {
-            results.add(createNoPdfaDeclarationResult());
-        }
-
-        if (flavoursToValidate.isEmpty()) {
-            log.info("No verifiable PDF/A, PDF/UA, or WTPDF standards declared via XMP metadata");
-            return results;
-        }
-
-        for (PDFAFlavour flavour : flavoursToValidate) {
-            try (PDFAParser parser =
-                    Foundries.defaultInstance()
-                            .createParser(new ByteArrayInputStream(pdfBytes), flavour)) {
-
-                PDFAFlavour parserDeclared = firstFlavour(detectedFlavours(parser));
-                PDFAValidator validator =
-                        Foundries.defaultInstance().createValidator(flavour, false);
-                ValidationResult result = validator.validate(parser);
-
-                PDFAFlavour declaredForResult =
-                        PDFFlavours.isFlavourFamily(flavour, PDFAFlavour.SpecificationFamily.PDF_A)
-                                ? parserDeclared
-                                : flavour;
-
-                results.add(convertToVerificationResult(result, declaredForResult, flavour));
-            } catch (Exception e) {
-                log.error("Error validating standard {}: {}", flavour.getId(), e.getMessage());
+            if (spoolFile != null ? hasOversizedXmp(spoolFile) : hasOversizedXmp(inMemoryBytes)) {
+                log.warn("Skipping standards validation: an XMP packet exceeds the size limit");
                 results.add(
                         buildErrorResult(
-                                declaredFlavour, flavour, "Validation error: " + e.getMessage()));
+                                null,
+                                null,
+                                "Not validated: an XMP metadata packet is larger than "
+                                        + XmpUtils.MAX_XMP_BYTES
+                                        + " bytes"));
+                return results;
+            }
+
+            PDFAFlavour declaredFlavour;
+            List<PDFAFlavour> detectedFlavours;
+
+            try (PDFAParser detectionParser =
+                    Foundries.defaultInstance().createParser(openSource.get())) {
+                detectedFlavours = detectedFlavours(detectionParser);
+                declaredFlavour = firstFlavour(detectedFlavours);
+            }
+
+            // For PDF/A flavours, we need to validate first to check if PDF/A identification exists
+            // in
+            // XMP
+            // If declaredFlavour is PDF/A, do a quick validation to check for PDF/A identification
+            // schema
+            boolean hasValidPdfaMetadata = false;
+            if (isPdfaFlavour(declaredFlavour)) {
+                try (PDFAParser quickParser =
+                        Foundries.defaultInstance()
+                                .createParser(openSource.get(), declaredFlavour)) {
+                    PDFAValidator quickValidator =
+                            Foundries.defaultInstance().createValidator(declaredFlavour, false);
+                    ValidationResult quickResult = quickValidator.validate(quickParser);
+
+                    // Check if the document has the PDF/A Identification extension schema (clause
+                    // 6.7.11, test 1)
+                    // OR if it lacks XMP metadata entirely (clause 6.7.2, test 1)
+                    // If either of these errors is present, the document is NOT a declared PDF/A
+                    hasValidPdfaMetadata = true;
+                    for (TestAssertion assertion : quickResult.getTestAssertions()) {
+                        if (assertion.getStatus() == TestAssertion.Status.FAILED
+                                && assertion.getRuleId() != null) {
+                            String clause = assertion.getRuleId().getClause();
+                            int testNumber = assertion.getRuleId().getTestNumber();
+
+                            // Missing XMP metadata entirely (clause 6.7.2, test 1)
+                            if ("6.7.2".equals(clause) && testNumber == 1) {
+                                hasValidPdfaMetadata = false;
+                                log.debug(
+                                        "Document lacks XMP metadata (6.7.2): {}",
+                                        assertion.getMessage());
+                                break;
+                            }
+
+                            // Missing PDF/A identification schema in XMP (clause 6.7.11, test 1)
+                            if ("6.7.11".equals(clause) && testNumber == 1) {
+                                hasValidPdfaMetadata = false;
+                                log.debug(
+                                        "Document lacks PDF/A identification in XMP (6.7.11): {}",
+                                        assertion.getMessage());
+                                break;
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.debug("Error checking for PDF/A identification: {}", e.getMessage());
+                    hasValidPdfaMetadata = false;
+                }
+            }
+
+            List<PDFAFlavour> flavoursToValidate = new ArrayList<>();
+            boolean hasPdfaDeclaration = isPdfaFlavour(declaredFlavour) && hasValidPdfaMetadata;
+
+            if (declaredFlavour != null) {
+                boolean isDeclaredPdfa = isPdfaFlavour(declaredFlavour);
+                if (isDeclaredPdfa && hasPdfaDeclaration) {
+                    flavoursToValidate.add(declaredFlavour);
+                } else if (!isDeclaredPdfa) {
+                    flavoursToValidate.add(declaredFlavour);
+                }
+            }
+
+            for (PDFAFlavour flavour : detectedFlavours) {
+                if (flavour.equals(declaredFlavour)) {
+                    continue;
+                }
+
+                if (PDFFlavours.isFlavourFamily(flavour, PDFAFlavour.SpecificationFamily.PDF_A)) {
+                    if (hasPdfaDeclaration) {
+                        flavoursToValidate.add(flavour);
+                    } else {
+                        log.debug(
+                                "Ignoring detected PDF/A flavour {} because no PDF/A declaration exists in XMP",
+                                flavour.getId());
+                    }
+                } else if (PDFFlavours.isFlavourFamily(
+                                flavour, PDFAFlavour.SpecificationFamily.PDF_UA)
+                        || PDFFlavours.isFlavourFamily(
+                                flavour, PDFAFlavour.SpecificationFamily.WTPDF)) {
+                    flavoursToValidate.add(flavour);
+                }
+            }
+
+            // Never force PDF/UA here - it flags every ordinary document as non-compliant and
+            // doubles
+            // verify cost; /accessibility-report checks PDF/UA on demand.
+            if (!hasPdfaDeclaration) {
+                results.add(createNoPdfaDeclarationResult());
+            }
+
+            if (flavoursToValidate.isEmpty()) {
+                log.info(
+                        "No verifiable PDF/A, PDF/UA, or WTPDF standards declared via XMP metadata");
+                return results;
+            }
+
+            for (PDFAFlavour flavour : flavoursToValidate) {
+                try (PDFAParser parser =
+                        Foundries.defaultInstance().createParser(openSource.get(), flavour)) {
+
+                    PDFAFlavour parserDeclared = firstFlavour(detectedFlavours(parser));
+                    PDFAValidator validator =
+                            Foundries.defaultInstance().createValidator(flavour, false);
+                    ValidationResult result = validator.validate(parser);
+
+                    PDFAFlavour declaredForResult =
+                            PDFFlavours.isFlavourFamily(
+                                            flavour, PDFAFlavour.SpecificationFamily.PDF_A)
+                                    ? parserDeclared
+                                    : flavour;
+
+                    results.add(convertToVerificationResult(result, declaredForResult, flavour));
+                } catch (Exception e) {
+                    log.error("Error validating standard {}: {}", flavour.getId(), e.getMessage());
+                    results.add(
+                            buildErrorResult(
+                                    declaredFlavour,
+                                    flavour,
+                                    "Validation error: " + e.getMessage()));
+                }
+            }
+
+            return results;
+        } finally {
+            if (spoolFile != null) {
+                try {
+                    Files.deleteIfExists(spoolFile);
+                } catch (IOException e) {
+                    log.warn(
+                            "Could not delete VeraPDF spool file {}: {}",
+                            spoolFile,
+                            e.getMessage());
+                }
             }
         }
-
-        return results;
     }
 
     /**
@@ -364,23 +418,35 @@ public class VeraPDFService {
      */
     static boolean hasOversizedXmp(byte[] pdfBytes) {
         try (PDDocument document = Loader.loadPDF(pdfBytes)) {
-            if (document.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.METADATA)
-                            instanceof COSStream catalogPacket
-                    && isOversized(catalogPacket)) {
-                return true;
-            }
-            for (COSObject object : document.getDocument().getObjectsByType(COSName.METADATA)) {
-                if (object.getObject() instanceof COSStream packet
-                        && XML.equals(packet.getCOSName(COSName.SUBTYPE))
-                        && isOversized(packet)) {
-                    return true;
-                }
-            }
-            return false;
+            return hasOversizedXmp(document);
         } catch (IOException e) {
             // veraPDF reports documents that PDFBox cannot open
             return false;
         }
+    }
+
+    static boolean hasOversizedXmp(Path file) {
+        try (PDDocument document = Loader.loadPDF(file.toFile())) {
+            return hasOversizedXmp(document);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasOversizedXmp(PDDocument document) {
+        if (document.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.METADATA)
+                        instanceof COSStream catalogPacket
+                && isOversized(catalogPacket)) {
+            return true;
+        }
+        for (COSObject object : document.getDocument().getObjectsByType(COSName.METADATA)) {
+            if (object.getObject() instanceof COSStream packet
+                    && XML.equals(packet.getCOSName(COSName.SUBTYPE))
+                    && isOversized(packet)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isOversized(COSStream packet) {

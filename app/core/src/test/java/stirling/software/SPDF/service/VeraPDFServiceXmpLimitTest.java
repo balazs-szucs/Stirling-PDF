@@ -6,6 +6,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -59,6 +61,41 @@ class VeraPDFServiceXmpLimitTest {
                 .singleElement()
                 .asString()
                 .startsWith("Not validated");
+    }
+
+    @Test
+    void documentAboveSpoolThresholdIsReadFromTempFileAndCleanedUp() throws Exception {
+        byte[] pdf;
+        try (PDDocument document = new PDDocument()) {
+            document.addPage(new PDPage());
+            document.getDocumentCatalog()
+                    .setMetadata(metadata(document, VeraPDFService.SPOOL_THRESHOLD_BYTES));
+            pdf = save(document);
+        }
+        assertThat(pdf.length).isGreaterThan(VeraPDFService.SPOOL_THRESHOLD_BYTES);
+
+        Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        long spoolsBefore = countSpools(tmp);
+
+        List<PDFVerificationResult> results =
+                new VeraPDFService().validatePDF(new ByteArrayInputStream(pdf));
+
+        // The oversized-packet verdict, reached via the spooled file...
+        assertThat(results).hasSize(1);
+        assertThat(results.getFirst().getFailures())
+                .extracting(PDFVerificationResult.ValidationIssue::getMessage)
+                .singleElement()
+                .asString()
+                .startsWith("Not validated");
+        // ...and the spool is gone afterwards.
+        assertThat(countSpools(tmp)).isEqualTo(spoolsBefore);
+    }
+
+    private static long countSpools(Path tmp) throws IOException {
+        try (var entries = Files.list(tmp)) {
+            return entries.filter(p -> p.getFileName().toString().startsWith("stirling-verapdf-"))
+                    .count();
+        }
     }
 
     @Test
