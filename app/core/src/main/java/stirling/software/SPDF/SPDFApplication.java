@@ -139,12 +139,24 @@ public class SPDFApplication {
 
     private static String actualPort() {
         String port = System.getProperty("quarkus.http.port");
-        if (port != null) {
-            return port;
+        if (port == null) {
+            port =
+                    ConfigProvider.getConfig()
+                            .getOptionalValue("quarkus.http.port", String.class)
+                            .orElse(null);
         }
-        return ConfigProvider.getConfig()
-                .getOptionalValue("quarkus.http.port", String.class)
-                .orElse(null);
+        // Desktop binds port 0 (OS-assigned); the configured value is not the bound port and
+        // publishing "0" poisons local.server.port consumers with an unreachable URL.
+        if (port != null) {
+            try {
+                if (Integer.parseInt(port.trim()) > 0) {
+                    return port.trim();
+                }
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     void init() {

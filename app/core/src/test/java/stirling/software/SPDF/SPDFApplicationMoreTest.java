@@ -233,6 +233,33 @@ class SPDFApplicationMoreTest {
         }
 
         @Test
+        @DisplayName("onHttpStart does not publish ephemeral configured port 0")
+        void onStartDoesNotPublishEphemeralZero() {
+            when(appConfig.getBackendUrl()).thenReturn("http://localhost");
+            when(appConfig.getContextPath()).thenReturn("/");
+            when(appConfig.getServerPort()).thenReturn("0");
+            System.setProperty("quarkus.http.port", "0");
+            String previousBoundPort = System.getProperty("local.server.port");
+            System.clearProperty("local.server.port");
+            String publishedBoundPort;
+            try {
+                SPDFApplication app = new SPDFApplication(appConfig, env);
+                app.onStart(null);
+                app.onHttpStart(null);
+                publishedBoundPort = System.getProperty("local.server.port");
+            } finally {
+                System.clearProperty("quarkus.http.port");
+                if (previousBoundPort == null) {
+                    System.clearProperty("local.server.port");
+                } else {
+                    System.setProperty("local.server.port", previousBoundPort);
+                }
+            }
+
+            assertThat(publishedBoundPort).isNull();
+        }
+
+        @Test
         @DisplayName("init in Tauri mode logs parent pid and sets static URLs")
         void initTauriMode() {
             System.setProperty(TAURI_PROP, "true");
