@@ -370,6 +370,17 @@ fn run_stirling_pdf_jar(
 
     let mut java_options = vec![
         "-Xmx2g",
+        // Same tuned profile as the Docker/runApp JVMs; desktop previously launched
+        // with only -Xmx2g, paying default G1 region sizing and unbounded code cache.
+        "-XX:+UseG1GC",
+        "-XX:G1HeapRegionSize=4m",
+        "-XX:MaxGCPauseMillis=200",
+        "-XX:+ExplicitGCInvokesConcurrent",
+        "-XX:+UseStringDeduplication",
+        "-XX:+UseCompactObjectHeaders",
+        "-XX:ReservedCodeCacheSize=96m",
+        "-XX:CICompilerCount=2",
+        "-Djava.awt.headless=true",
         "-DBROWSER_OPEN=false",
         "-DSTIRLING_PDF_TAURI_MODE=true",
         "-Dquarkus.log.file.enabled=true",
