@@ -260,6 +260,43 @@ class SPDFApplicationMoreTest {
         }
 
         @Test
+        @DisplayName("writeReadyFile writes token and port atomically, and nothing for port 0")
+        void writeReadyFileCases() throws Exception {
+            java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("ready-file-test");
+            java.nio.file.Path ready = dir.resolve(".backend-ready-test");
+            try {
+                invokeStatic(
+                        "writeReadyFile",
+                        new Class<?>[] {String.class, String.class, String.class},
+                        ready.toString(),
+                        "launch-token",
+                        "49152");
+                assertThat(java.nio.file.Files.readString(ready))
+                        .isEqualTo("launch-token\n49152\n");
+
+                java.nio.file.Files.deleteIfExists(ready);
+                invokeStatic(
+                        "writeReadyFile",
+                        new Class<?>[] {String.class, String.class, String.class},
+                        ready.toString(),
+                        "launch-token",
+                        "0");
+                assertThat(java.nio.file.Files.exists(ready)).isFalse();
+
+                invokeStatic(
+                        "writeReadyFile",
+                        new Class<?>[] {String.class, String.class, String.class},
+                        ready.toString(),
+                        " ",
+                        "49152");
+                assertThat(java.nio.file.Files.exists(ready)).isFalse();
+            } finally {
+                java.nio.file.Files.deleteIfExists(ready);
+                java.nio.file.Files.deleteIfExists(dir);
+            }
+        }
+
+        @Test
         @DisplayName("init in Tauri mode logs parent pid and sets static URLs")
         void initTauriMode() {
             System.setProperty(TAURI_PROP, "true");
