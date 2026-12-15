@@ -367,6 +367,14 @@ fn run_stirling_pdf_jar(
         "-Dquarkus.log.file.path={}",
         log_dir.join("stirling-pdf.log").display()
     );
+    let heap_dump_option = format!(
+        "-XX:HeapDumpPath={}",
+        log_dir.join("heap-dump.hprof").display()
+    );
+    let error_file_option = format!(
+        "-XX:ErrorFile={}",
+        log_dir.join("hs_err_pid%p.log").display()
+    );
 
     let mut java_options = vec![
         "-Xmx2g",
@@ -380,6 +388,10 @@ fn run_stirling_pdf_jar(
         "-XX:+UseCompactObjectHeaders",
         "-XX:ReservedCodeCacheSize=96m",
         "-XX:CICompilerCount=2",
+        // Crash artefacts belong with the other backend logs, not the process cwd.
+        "-XX:+HeapDumpOnOutOfMemoryError",
+        &heap_dump_option,
+        &error_file_option,
         "-Djava.awt.headless=true",
         "-DBROWSER_OPEN=false",
         "-DSTIRLING_PDF_TAURI_MODE=true",
