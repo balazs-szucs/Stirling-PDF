@@ -434,6 +434,18 @@ aiEngine:
     pdfComment: true # AI-authored PDF comments/annotations
     classify: true # Automatic document classification/labelling
 
+# Layout-preserving PDF translation. Blank provider/model/apiKey/baseUrl inherit aiEngine.models.
+translation:
+  provider: "" # 'anthropic', 'openai', 'ollama', or 'custom' (OpenAI-compatible); blank inherits
+  model: "" # Model name without provider prefix; blank inherits aiEngine.models.fastModel
+  apiKey: "" # Provider API key; blank inherits aiEngine.models.apiKey
+  baseUrl: "" # OpenAI-compatible base URL for 'ollama'/'custom'; blank inherits aiEngine.models.baseUrl
+  maxPages: 500 # Upper bound on pages translated per request
+  maxBlocksPerRequest: 24 # Text segments per model request
+  maxCharactersPerRequest: 3500 # Character budget per model request
+  concurrency: 4 # Parallel model requests per translation job
+  timeoutSeconds: 120 # Model request timeout in seconds
+
 # DocParse: document understanding for ingestion pipelines (chunking + knowledge-base
 # indexing).
 docparse:

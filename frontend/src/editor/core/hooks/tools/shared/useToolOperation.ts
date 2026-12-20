@@ -465,6 +465,7 @@ export const useToolOperation = <TParams>(
               processedFiles = await config.responseHandler(
                 responseBlob,
                 filesForAPI,
+                response.headers as Record<string, unknown> | undefined,
               );
             } else if (
               await zipFileService.isZipResponse(

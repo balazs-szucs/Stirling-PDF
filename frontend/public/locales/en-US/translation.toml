@@ -6419,6 +6419,11 @@ desc = "Add an RFC 3161 document timestamp to prove when your PDF existed"
 tags = "timestamp,RFC 3161,TSA,time stamp authority,document timestamp,proof of existence,timestamp token,trusted timestamp,sign timestamp,notarize"
 title = "Timestamp PDF"
 
+[home.translatePdf]
+desc = "Translate a PDF while preserving its layout, formulas, images and graphics."
+tags = "translate,translation,language,multilingual,layout,preserve layout,ai,scientific,formula,localize"
+title = "Translate PDF"
+
 [home.unlockPDFForms]
 desc = "Remove read-only property of form fields in a PDF document."
 tags = "unlock,enable,edit,unlock forms,enable forms,editable forms,remove read only,make editable,unlock fields,enable editing,form fields,fillable,unprotect forms"
@@ -14646,6 +14651,54 @@ user = "You've done this {{count, number}} times."
 install = "Colleagues ran this {{count, number}} times"
 team = "Your team ran this {{count, number}} times"
 user = "You ran this {{count, number}} times"
+
+[translatePdf]
+desc = "Translate a PDF while preserving its layout, formulas, images and graphics."
+submit = "Translate PDF"
+tags = "translate,translation,language,multilingual,layout,preserve layout,ai,scientific,formula"
+title = "Translate PDF"
+translating = "Translating…"
+
+[translatePdf.error]
+failed = "An error occurred while translating the PDF."
+
+[translatePdf.results]
+title = "Translation Results"
+
+[translatePdf.settings]
+outputBoth = "Both (.zip)"
+outputDual = "Bilingual"
+outputMode = "Output"
+outputMono = "Translated"
+pageRanges = "Pages"
+pageRangesInfo = "Leave blank to translate every page. Use 1-based ranges such as 1-3,7."
+pageRangesInvalid = "Use 1-based page ranges such as 1-3,7."
+pageRangesPlaceholder = "All pages, or e.g. 1-3,7"
+preserveFormulas = "Keep formulas untouched"
+preserveFormulasInfo = "Lines using math fonts, equations or math symbols are left as original glyphs."
+sourceAuto = "Detect automatically"
+sourceLanguage = "Source language"
+targetLanguage = "Target language"
+title = "Translation settings"
+
+[translatePdf.tooltip.formulas]
+text = "With formulas kept untouched, equation lines, math fonts, code and symbol fonts are preserved as rendered."
+title = "Formulas and code"
+
+[translatePdf.tooltip.header]
+title = "Translate PDF"
+
+[translatePdf.tooltip.layout]
+text = "Text is translated paragraph by paragraph and fitted back into the same rectangles. Images, vector graphics and page layout stay in place."
+title = "Layout-preserving"
+
+[translatePdf.tooltip.output]
+text = "Translated PDF replaces the text on each page. Bilingual alternates original and translated pages. Both downloads a zip with one of each."
+title = "Output modes"
+
+[translatePdf.tooltip.provider]
+text = "Uses the AI model configured in Server → AI Engine, or the translation provider settings on the server. The API key stays on the server."
+title = "Translation provider"
 
 [unlockPDFForms]
 description = "This tool will remove read-only restrictions from PDF form fields, making them editable and fillable."

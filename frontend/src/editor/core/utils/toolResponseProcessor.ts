@@ -4,6 +4,7 @@ import { getFilenameFromHeaders } from "@editor/utils/fileResponseUtils";
 export type ResponseHandler = (
   blob: Blob,
   originalFiles: File[],
+  responseHeaders?: Record<string, unknown>,
 ) => Promise<File[]> | File[];
 
 /**
@@ -21,7 +22,7 @@ export async function processResponse(
   responseHeaders?: Record<string, unknown>,
 ): Promise<File[]> {
   if (responseHandler) {
-    const out = await responseHandler(blob, originalFiles);
+    const out = await responseHandler(blob, originalFiles, responseHeaders);
     return Array.isArray(out) ? out : [out];
   }
 

@@ -44,6 +44,7 @@ import { bookletImpositionOperationConfig } from "@editor/hooks/tools/bookletImp
 import { mergeOperationConfig } from "@editor/hooks/tools/merge/useMergeOperation";
 import { editTableOfContentsOperationConfig } from "@editor/hooks/tools/editTableOfContents/useEditTableOfContentsOperation";
 import { autoRenameOperationConfig } from "@editor/hooks/tools/autoRename/useAutoRenameOperation";
+import { translatePdfOperationConfig } from "@editor/hooks/tools/translatePdf/useTranslatePdfOperation";
 import { flattenOperationConfig } from "@editor/hooks/tools/flatten/useFlattenOperation";
 import { redactOperationConfig } from "@editor/hooks/tools/redact/useRedactOperation";
 import { rotateOperationConfig } from "@editor/hooks/tools/rotate/useRotateOperation";
@@ -960,6 +961,25 @@ export function useTranslatedToolCatalog(): TranslatedToolCatalog {
         subcategoryId: SubcategoryId.AUTOMATION,
         synonyms: getSynonyms(t, "autoRename"),
         automationSettings: null,
+      },
+      translatePdf: {
+        icon: <Icon name="globe" size="1.5rem" />,
+        name: t("home.translatePdf.title", "Translate PDF"),
+        component: lazy(() => import("@editor/tools/TranslatePdf")),
+        description: t(
+          "home.translatePdf.desc",
+          "Translate a PDF while preserving its layout, formulas, images and graphics.",
+        ),
+        categoryId: ToolCategoryId.ADVANCED_TOOLS,
+        subcategoryId: SubcategoryId.AI,
+        maxFiles: -1,
+        endpoints: ["translate-pdf"],
+        operationConfig: asRegistryConfig(translatePdfOperationConfig),
+        automationSettings: lazySettings(
+          () =>
+            import("@editor/components/tools/translatePdf/TranslatePdfSettings"),
+        ),
+        synonyms: getSynonyms(t, "translatePdf"),
       },
       // Advanced Formatting
 

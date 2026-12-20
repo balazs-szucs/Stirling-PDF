@@ -81,6 +81,7 @@ public class ApplicationProperties {
     private AutoPipeline autoPipeline = new AutoPipeline();
     private ProcessExecutor processExecutor = new ProcessExecutor();
     private AiEngine aiEngine = new AiEngine();
+    private Translation translation = new Translation();
     private FormDetection formDetection = new FormDetection();
     private Docparse docparse = new Docparse();
     private Mcp mcp = new Mcp();
@@ -479,6 +480,41 @@ public class ApplicationProperties {
             private boolean pdfComment = true;
             private boolean classify = true;
         }
+    }
+
+    /**
+     * Layout-preserving PDF translation settings. Blank provider/model/apiKey/baseUrl values
+     * inherit the matching {@link AiEngine.Models} values, so an existing AI configuration works
+     * without duplication. The base URL is admin-owned: request parameters cannot override it.
+     */
+    @Data
+    public static class Translation {
+        /** 'anthropic', 'openai', 'ollama', or 'custom' (OpenAI-compatible); blank inherits. */
+        private String provider = "";
+
+        /** Model name without provider prefix; blank inherits {@code aiEngine.models.fastModel}. */
+        private String model = "";
+
+        /** Provider API key; blank inherits {@code aiEngine.models.apiKey}. */
+        private String apiKey = "";
+
+        /** OpenAI-compatible base URL for 'ollama'/'custom'; blank inherits the AI engine value. */
+        private String baseUrl = "";
+
+        /** Upper bound on pages translated in one request. */
+        private int maxPages = 500;
+
+        /** Segments sent to the model per request; larger batches cost less context overhead. */
+        private int maxBlocksPerRequest = 24;
+
+        /** Character budget per translation request. */
+        private int maxCharactersPerRequest = 3500;
+
+        /** Parallel model requests per translation job. */
+        private int concurrency = 4;
+
+        /** Per-request timeout for the model API. */
+        private int timeoutSeconds = 120;
     }
 
     /**
