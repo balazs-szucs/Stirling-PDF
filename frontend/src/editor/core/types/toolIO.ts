@@ -690,6 +690,18 @@ export const TOOL_IO: ToolIOTable = {
     produces: "JAVASCRIPT",
     arity: "SISO",
   },
+  "/api/v1/misc/translate-pdf": {
+    accepts: ["PDF"],
+    produces: "PDF",
+    arity: "SISO",
+    cases: [
+      {
+        when: [{ param: "outputMode", matches: ["both"], default: "mono" }],
+        produces: "ZIP",
+        arity: "SISO",
+      },
+    ],
+  },
   "/api/v1/misc/unlock-pdf-forms": {
     accepts: ["PDF"],
     produces: "PDF",

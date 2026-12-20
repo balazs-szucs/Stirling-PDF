@@ -24,6 +24,7 @@ export const CORE_REGULAR_TOOL_IDS = [
   "convert",
   "archivePdf",
   "ocr",
+  "translatePdf",
   "addImage",
   "rotate",
   "autoRotate",

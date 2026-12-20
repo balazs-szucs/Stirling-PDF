@@ -96,6 +96,8 @@ export const URL_TO_TOOL_MAP: Record<string, ToolId> = {
   "/overlay-pdfs": "overlayPdfs",
   "/edit-table-of-contents": "editTableOfContents",
   "/auto-rename": "autoRename",
+  "/translate": "translatePdf",
+  "/translate-pdf": "translatePdf",
   "/compare": "compare",
   "/multi-tool": "multiTool",
   "/show-js": "showJS",

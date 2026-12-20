@@ -81,6 +81,7 @@ public class ApplicationProperties {
     private AutoPipeline autoPipeline = new AutoPipeline();
     private ProcessExecutor processExecutor = new ProcessExecutor();
     private AiEngine aiEngine = new AiEngine();
+    private Translation translation = new Translation();
     private FormDetection formDetection = new FormDetection();
     private Docparse docparse = new Docparse();
     private Mcp mcp = new Mcp();
@@ -479,6 +480,22 @@ public class ApplicationProperties {
             private boolean pdfComment = true;
             private boolean classify = true;
         }
+    }
+
+    /** Layout-preserving PDF translation limits and batching settings. */
+    @Data
+    public static class Translation {
+        /** Upper bound on pages translated in one request. */
+        private int maxPages = 500;
+
+        /** Segments sent per translation backend batch. */
+        private int maxBlocksPerRequest = 24;
+
+        /** Character budget per translation backend batch. */
+        private int maxCharactersPerRequest = 3500;
+
+        /** Parallel requests per translation job. */
+        private int concurrency = 4;
     }
 
     /**

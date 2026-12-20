@@ -90,6 +90,11 @@
       "title": "OCR PDF - Stirling PDF",
       "description": "Extract text from scanned PDFs using Optical Character Recognition"
     },
+    "translatePdf": {
+      "image": "/og_images/home.png",
+      "title": "Translate PDF - Stirling PDF",
+      "description": "Translate a PDF while preserving its layout, formulas, images and graphics."
+    },
     "addImage": {
       "image": "/og_images/add-image.png",
       "title": "Add Image to PDF - Stirling PDF",
@@ -811,6 +816,7 @@
     "/convert": "convert",
     "/archive-pdf": "archivePdf",
     "/ocr": "ocr",
+    "/translate-pdf": "translatePdf",
     "/add-image": "addImage",
     "/rotate": "rotate",
     "/auto-rotate": "autoRotate",
@@ -889,6 +895,7 @@
     "/annotations": "annotate",
     "/replace-color-pdf": "replaceColor",
     "/accessibility-report": "checkAccessibility",
+    "/translate": "translatePdf",
     "/show-js": "showJS",
     "/pdf-organizer": "reorganizePages",
     "/multi-page-layout": "pageLayout",
@@ -975,6 +982,7 @@
     "/settings/storage": "/settings/storage"
   },
   "canonicalByPath": {
+    "/translate-pdf": "/translate",
     "/annotate": "/annotations",
     "/pdf-to-single-page": "/single-large-page",
     "/remove-cert-sign": "/remove-certificate-sign",

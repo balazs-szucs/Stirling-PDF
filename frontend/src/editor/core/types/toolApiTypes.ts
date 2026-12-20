@@ -1633,6 +1633,28 @@ export interface TimestampPdfRequest {
    */
   tsaUrl?: string;
 }
+export interface TranslatePdfRequest {
+  /**
+   * Output document: 'mono' replaces the text on each page, 'dual' interleaves original and translated pages, 'both' returns a zip with both PDFs.
+   */
+  outputMode?: "mono" | "dual" | "both";
+  /**
+   * 1-based page ranges to translate, for example '1-3,7'. Blank translates every page.
+   */
+  pageRanges?: string;
+  /**
+   * Keep formula lines (math fonts and equation-like text) untouched instead of translating them.
+   */
+  preserveFormulas?: boolean;
+  /**
+   * Source language code, or 'auto' to let the translation model detect it.
+   */
+  sourceLanguage?: string;
+  /**
+   * Target language code (for example 'en', 'de', 'zh-CN', 'ja').
+   */
+  targetLanguage?: string;
+}
 export interface UrlToPdfRequest {
   /**
    * The input URL to be converted to a PDF file
@@ -1724,6 +1746,7 @@ export type ToolEndpoint =
   | "/api/v1/misc/replace-invert-pdf"
   | "/api/v1/misc/scanner-effect"
   | "/api/v1/misc/show-javascript"
+  | "/api/v1/misc/translate-pdf"
   | "/api/v1/misc/unlock-pdf-forms"
   | "/api/v1/misc/update-metadata"
   | "/api/v1/security/accessibility-report"
@@ -1829,6 +1852,7 @@ export interface ToolApiParams {
   "/api/v1/misc/replace-invert-pdf": ReplaceAndInvertColorRequest;
   "/api/v1/misc/scanner-effect": ScannerEffectRequest;
   "/api/v1/misc/show-javascript": MiscShowJavascriptRequest;
+  "/api/v1/misc/translate-pdf": TranslatePdfRequest;
   "/api/v1/misc/unlock-pdf-forms": MiscUnlockPdfFormsRequest;
   "/api/v1/misc/update-metadata": MetadataRequest;
   "/api/v1/security/accessibility-report": AccessibilityReportRequest;
@@ -1935,6 +1959,7 @@ export const TOOL_ENDPOINTS = [
   "/api/v1/misc/replace-invert-pdf",
   "/api/v1/misc/scanner-effect",
   "/api/v1/misc/show-javascript",
+  "/api/v1/misc/translate-pdf",
   "/api/v1/misc/unlock-pdf-forms",
   "/api/v1/misc/update-metadata",
   "/api/v1/security/accessibility-report",

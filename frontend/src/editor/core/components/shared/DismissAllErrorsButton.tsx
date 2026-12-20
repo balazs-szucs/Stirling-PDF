@@ -38,7 +38,7 @@ const DismissAllErrorsButton: React.FC<DismissAllErrorsButtonProps> = ({
         onClick={handleDismissAllErrors}
         style={{
           position: "absolute",
-          top: "calc(48px + 1rem)", // Sit below the 48px-tall WorkbenchBar (top toolbar)
+          top: "calc(48px + 3.5rem)", // Sit below the 48px WorkbenchBar and viewer toolbar
           right: "1rem",
           zIndex: Z_INDEX_TOAST,
           pointerEvents: "auto",

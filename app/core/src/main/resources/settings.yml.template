@@ -433,6 +433,13 @@ aiEngine:
     pdfComment: true # AI-authored PDF comments/annotations
     classify: true # Automatic document classification/labelling
 
+# Layout-preserving PDF translation. Blank provider/model/apiKey/baseUrl inherit aiEngine.models.
+translation:
+  maxPages: 500 # Upper bound on pages translated per request
+  maxBlocksPerRequest: 24 # Text segments per translation batch
+  maxCharactersPerRequest: 3500 # Character budget per translation batch
+  concurrency: 4 # Parallel requests per translation job
+
 # DocParse: document understanding for ingestion pipelines (chunking + knowledge-base
 # indexing).
 docparse:
